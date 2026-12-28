@@ -53,8 +53,8 @@ speaker = 'M3 9v6h4l5 5V4L7 9z'
 
 # iOS-style vertical gradient pairs: (light top, saturated bottom)
 GRAD = {
-    'maps':      ('#FF5EE87B', '#FF24B347'),  # green
-    'pin':       ('#FF5EE87B', '#FF24B347'),  # green
+    'maps':      ('#FF34C759', '#FF34C759'),  # green
+    'pin':       ('#FF34C759', '#FF34C759'),  # green
     'auto':      ('#FF58D4E8', '#FF1D9EB3'),  # teal-blue
     'music':     ('#FFFF5E7E', '#FFF51E4A'),  # pink
     'prev':      ('#FFFF5E7E', '#FFF51E4A'),  # pink
@@ -64,34 +64,34 @@ GRAD = {
     'video':     ('#FFFF6961', '#FFE62920'),  # red
     'radio':     ('#FFFFB340', '#FFF07F00'),  # orange
     'pump':      ('#FFFFB340', '#FFF07F00'),  # orange
-    'park':      ('#FF409CFF', '#FF006AE6'),  # blue
-    'clock':     ('#FF7D7AFF', '#FF4B49C6'),  # purple/indigo
+    'park':      ('#FF007AFF', '#FF007AFF'),  # blue
+    'clock':     ('#FFFFFFFF', '#FFF2F2F7'),  # clock face
     'paper':     ('#FFFFB340', '#FFF07F00'),  # orange
-    'car':       ('#FF409CFF', '#FF006AE6'),  # blue
-    'bluetooth': ('#FF409CFF', '#FF006AE6'),  # blue
-    'sound':     ('#FF5EE87B', '#FF24B347'),  # green
+    'car':       ('#FF007AFF', '#FF007AFF'),  # blue
+    'bluetooth': ('#FF007AFF', '#FF007AFF'),  # blue
+    'sound':     ('#FF34C759', '#FF34C759'),  # green
     'muted':     ('#FF5A5A5E', '#FF2C2C2E'),  # dark slate (pops on red muted tile)
     'moon':      ('#FF7D7AFF', '#FF4B49C6'),  # indigo/purple
     'sun':       ('#FFFFC233', '#FFFF8800'),  # warm orange
-    'apps':      ('#FF7D7AFF', '#FF4B49C6'),  # indigo/purple
+    'apps':      ('#FF48484A', '#FF3A3A3C'),  # indigo/purple
     'close':     ('#FFFF6961', '#FFE62920'),  # red
-    'plus':      ('#FF5EE87B', '#FF24B347'),  # green
+    'plus':      ('#FF34C759', '#FF34C759'),  # green
     'settings':  ('#FFAEAEB2', '#FF6E6E73'),  # cool gray
     'eq':        ('#FFAEAEB2', '#FF6E6E73'),  # cool gray
     'terminal':  ('#FF5A5A5E', '#FF2C2C2E'),  # dark slate
-    'phone':     ('#FF5EE87B', '#FF24B347'),  # green
-    'web':       ('#FF409CFF', '#FF006AE6'),  # blue
+    'phone':     ('#FF34C759', '#FF34C759'),  # green
+    'web':       ('#FF007AFF', '#FF007AFF'),  # blue
     'files':     ('#FF64D2FF', '#FF0A93E6'),  # sky blue
-    'store':     ('#FF409CFF', '#FF006AE6'),  # blue
+    'store':     ('#FF007AFF', '#FF007AFF'),  # blue
     'cloud':     ('#FF64D2FF', '#FF0A93E6'),  # sky blue
-    'rain':      ('#FF409CFF', '#FF006AE6'),  # blue
+    'rain':      ('#FF007AFF', '#FF007AFF'),  # blue
     'storm':     ('#FF7D7AFF', '#FF4B49C6'),  # indigo/purple
     'snow':      ('#FF70D7FF', '#FF1898D6'),  # cyan-blue
     'fog':       ('#FF5AC8FA', '#FF2497B3'),  # cool teal
     'wind':      ('#FF58D4E8', '#FF1D9EB3'),  # teal
     'hot':       ('#FFFF6961', '#FFE62920'),  # red
     'offline':   ('#FF64D2FF', '#FF1E90E6'),  # sky blue
-    'aqi':       ('#FF5EE87B', '#FF24B347'),  # green
+    'aqi':       ('#FF34C759', '#FF34C759'),  # green
 }
 
 W = '#FFFFFFFF'
@@ -125,11 +125,12 @@ def fill(d):
 
 
 out = {k: stroke(v) for k, v in line.items()} | {k: fill(v) for k, v in solid.items()}
+out['clock'] = '<path android:strokeColor="#FF1C1C1E" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M12 5v7l4 3"/><path android:strokeColor="#FFFF9500" android:strokeWidth="1.2" android:strokeLineCap="round" android:pathData="M12 12l-4 5"/>'
 out['sound'] = fill(speaker) + stroke('M16 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12')
 out['muted'] = fill(speaker) + stroke('M16 9l6 6M22 9l-6 6')
 
 for k, glyph in out.items():
-    top, bot = GRAD.get(k, ('#FF409CFF', '#FF006AE6'))
+    top, bot = GRAD.get(k, ('#FF007AFF', '#FF007AFF'))
     xml = (
         '<vector xmlns:android="http://schemas.android.com/apk/res/android" '
         'xmlns:aapt="http://schemas.android.com/aapt" '
@@ -140,8 +141,6 @@ for k, glyph in out.items():
         '<gradient android:type="linear" android:startX="24" android:startY="2" '
         f'android:endX="24" android:endY="46" android:startColor="{top}" android:endColor="{bot}"/>'
         '</aapt:attr></path>'
-        # Subtle inner highlight rim for soft tactile glass feel.
-        f'<path android:pathData="{INNER_RIM}" android:strokeColor="#38FFFFFF" android:strokeWidth="0.9"/>'
         # White glyph at ~55% of the 44x44 squircle tile (24 * 1.01 = 24.24).
         f'<group android:translateX="11.88" android:translateY="11.88" '
         f'android:scaleX="1.01" android:scaleY="1.01">{glyph}</group>'

@@ -66,6 +66,7 @@ public class HomeActivity extends Activity {
     private FrameLayout frame;
     private FrameLayout root;
     private Logic.Grid grid = new Logic.Grid(1280, 660);
+    private float layoutScale = 1f;
     private CarClock gauge;
     private Pager pager;
     private final View[] pageDots = new View[2];
@@ -132,7 +133,9 @@ public class HomeActivity extends Activity {
         int w = frame.getWidth() - frame.getPaddingLeft() - frame.getPaddingRight(), h = frame.getHeight() - frame.getPaddingTop() - frame.getPaddingBottom();
         if (w <= 0 || h <= 0 || root != null && root.getTag().equals(w + "x" + h)) return;
         String open = sheetName;
-        grid = new Logic.Grid(w, h);
+        layoutScale = Math.min(w / 1280f, h / 629f);
+        grid = new Logic.Grid(1280, 660);
+        grid.at[Logic.SHEET] = new int[] {14, 14, 898, 601};
         build();
         root.setTag(w + "x" + h);
         if (!Store.prefs(this).getBoolean("set up", false)) openSettings();
@@ -308,7 +311,7 @@ public class HomeActivity extends Activity {
     }
 
     // ---- Building blocks ----
-    private int px(float units) { return Math.round(units * grid.scale); }
+    private int px(float units) { return Math.round(units * layoutScale); }
 
     private <V extends View> V put(ViewGroup in, V v, int x, int y, int w, int h) {
         FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(Math.max(1, px(x + w) - px(x)), Math.max(1, px(y + h) - px(y)));
@@ -325,7 +328,7 @@ public class HomeActivity extends Activity {
         GradientDrawable g = new GradientDrawable();
         g.setColor(p.panel);
         g.setCornerRadius(px(26));
-        g.setStroke(Math.max(1, Math.round(grid.scale)), p.stroke);
+        g.setStroke(Math.max(1, Math.round(layoutScale)), p.stroke);
         f.setBackground(g);
         f.setClipToOutline(true);
         return put(in, f, x, y, w, h);
@@ -337,7 +340,7 @@ public class HomeActivity extends Activity {
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(size));
         t.setTypeface(face);
         if (face == figures) t.setFontFeatureSettings("tnum");
-        if (face == bold || face == figures) t.setLetterSpacing(size >= 44 ? -0.03f : size >= 24 ? -0.015f : 0f);
+        t.setLetterSpacing(size >= 44 ? -0.035f : size >= 24 ? -0.015f : 0f);
         t.setTextColor(colour);
         t.setIncludeFontPadding(false);
         t.setSingleLine(true);
@@ -403,7 +406,7 @@ public class HomeActivity extends Activity {
     }
 
     private void build() {
-        p = new Palette(false); // Reference video always uses the deep indigo CarPlay look (no white panel).
+        p = new Palette(false);
         sheet = null;
         sheetName = null;
         root = new FrameLayout(this);
@@ -417,21 +420,21 @@ public class HomeActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Slim left dock (no bottom dock): clock, Map, Music, Bluetooth, Clock (idle), All apps / Close.
-        FrameLayout dock = glassPanel(root, 14, 14, 104, 632, 28, p.glass);
+        FrameLayout dock = glassPanel(root, 14, 14, 102, 602, 24, p.glass);
         dockTime = text(dock, "--:--", 4, 18, 96, 36, 26, figures, p.ink, Gravity.CENTER);
         dockDate = text(dock, "", 4, 54, 96, 20, 12, medium, p.soft, Gravity.CENTER);
 
-        dockSlot(dock, 92, "Map", R.drawable.ic_maps, this::openMaps);
-        dockAppSlot(dock, 190, Apps.MUSIC, "Music", R.drawable.ic_music);
+        dockSlot(dock, 92, "Map", R.drawable.ic_apple_maps, this::openMaps);
+        dockAppSlot(dock, 190, Apps.MUSIC, "Music", R.drawable.ic_apple_music);
         dockAppSlot(dock, 288, Apps.BLUETOOTH, "Bluetooth", R.drawable.ic_bluetooth);
         dockSlot(dock, 386, "Clock", R.drawable.ic_clock, this::openClock);
-        FrameLayout allBtn = button(dock, "All apps", 10, 528, 84, 84, () -> { if (sheet != null) closeSheet(); else openApps(); });
+        FrameLayout allBtn = button(dock, "All apps", 9, 508, 84, 84, () -> { if (sheet != null) closeSheet(); else openApps(); });
         appsIcon = icon(allBtn, R.drawable.ic_apps, 14, 8, 56, p.accent);
         appsText = text(allBtn, "All apps", 0, 66, 84, 18, 12, medium, p.soft, Gravity.CENTER);
 
         // Swipeable 2-page widget area.
-        int pw = 1132, ph = 582;
-        pager = put(root, new Pager(this, this::updateDots), 134, 14, pw, ph);
+        int pw = 1116, ph = 555;
+        pager = put(root, new Pager(this, this::updateDots), 132, 14, pw, ph);
         FrameLayout page1 = new FrameLayout(this);
         FrameLayout page2 = new FrameLayout(this);
         pager.addView(page1);
@@ -439,14 +442,14 @@ public class HomeActivity extends Activity {
 
         // ================= PAGE 1 =================
         // 1. Navigation (largest widget) with static drawn roads, route & Work/Home chips.
-        int nw = 638, nh = 308;
+        int nw = 630, nh = 295;
         FrameLayout nav = glassPanel(page1, 0, 0, nw, nh, 28, p.glass);
         put(nav, new MapArt(this, p.light), 0, 0, nw, nh);
         String maps = Apps.maps(this), mapsName = maps == null ? "your maps app" : Apps.name(this, maps);
         FrameLayout mapHit = button(nav, "Open " + mapsName, 0, 0, nw, nh - 102, this::openMaps);
         text(mapHit, "Map", 28, 22, nw - 130, 62, 50, figures, p.ink, Gravity.START);
         text(mapHit, "Open " + mapsName, 30, 84, nw - 140, 28, 20, medium, p.soft, Gravity.START);
-        icon(mapHit, R.drawable.ic_maps, nw - 94, 24, 66, p.accent);
+        icon(mapHit, R.drawable.ic_apple_maps, nw - 94, 24, 66, p.accent);
         autoText = null;
         if (Auto.on(this)) {
             FrameLayout autoChip = glassPanel(nav, 26, 126, 260, 56, 28, p.chip);
@@ -455,37 +458,32 @@ public class HomeActivity extends Activity {
             icon(ab, R.drawable.ic_auto, 12, 10, 36, p.accent);
             autoText = text(ab, autoName, 56, 8, 192, 40, 17, bold, p.ink, Gravity.START);
         }
-        placeChip(nav, "Work", 24, nh - 96, 286, 76, true);
-        placeChip(nav, "Home", 328, nh - 96, 286, 76, false);
+        placeChip(nav, "Work", 24, nh - 92, 282, 72, true);
+        placeChip(nav, "Home", 323, nh - 92, 282, 72, false);
 
         // 2. Music widget (dynamic album-art gradient, computed once per track).
-        int mw = 478, mh = 308;
-        FrameLayout music = put(page1, new FrameLayout(this), 654, 0, mw, mh);
+        int mw = 471, mh = 295;
+        FrameLayout music = put(page1, new FrameLayout(this), 645, 0, mw, mh);
         musicBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[] {p.light ? 0xFFE8EDFA : 0xFF3E2258, p.light ? 0xFFDDE7F8 : 0xFF1A1E36});
         musicBg.setCornerRadius(px(28));
-        musicBg.setStroke(Math.max(1, Math.round(grid.scale)), p.stroke);
+        musicBg.setStroke(Math.max(1, Math.round(layoutScale)), p.stroke);
         music.setBackground(musicBg);
         music.setClipToOutline(true);
 
         FrameLayout now = button(music, "Open the music app", 0, 0, mw, 168, this::openPlayer);
         musicArt = new ImageView(this);
         musicArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        GradientDrawable artBg = new GradientDrawable();
-        artBg.setColor(p.light ? 0x33FFFFFF : 0x33FFFFFF);
-        artBg.setCornerRadius(px(18));
-        musicArt.setBackground(artBg);
-        musicArt.setClipToOutline(true);
-        musicArt.setImageResource(R.drawable.music_empty_art);
-        put(now, musicArt, 24, 24, 120, 120);
+        setArtwork(musicArt, null, 18);
+        put(now, musicArt, 26, 26, 112, 112);
         songEyebrow = text(now, "READY", 162, 34, mw - 186, 22, 13, bold, p.light ? p.soft : 0xBBFFFFFF, Gravity.START);
         songEyebrow.setLetterSpacing(0.08f);
         song = text(now, "", 162, 58, mw - 186, 40, 28, bold, p.ink, Gravity.START);
         songState = text(now, "", 162, 102, mw - 186, 28, 18, medium, p.soft, Gravity.START);
 
-        FrameLayout prevBtn = button(music, "Previous song", 76, 188, 86, 86, () -> key(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        FrameLayout prevBtn = button(music, "Previous song", 76, 178, 86, 86, () -> key(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
         prev = icon(prevBtn, R.drawable.ic_prev, 13, 13, 60, p.ink);
-        FrameLayout playWrap = put(music, new FrameLayout(this), (mw - 94) / 2, 184, 94, 94);
+        FrameLayout playWrap = put(music, new FrameLayout(this), (mw - 94) / 2, 176, 94, 94);
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
         circle.setColor(p.light ? 0xFF14161F : 0xFFFFFFFF);
@@ -496,41 +494,38 @@ public class HomeActivity extends Activity {
         play.setImageTintList(ColorStateList.valueOf(p.light ? 0xFFFFFFFF : 0xFF14161F));
         play.setScaleType(ImageView.ScaleType.FIT_CENTER);
         put(playBtn, play, 28, 26, 40, 42);
-        FrameLayout nextBtn = button(music, "Next song", mw - 162, 188, 86, 86, () -> key(KeyEvent.KEYCODE_MEDIA_NEXT));
+        FrameLayout nextBtn = button(music, "Next song", mw - 162, 178, 86, 86, () -> key(KeyEvent.KEYCODE_MEDIA_NEXT));
         next = icon(nextBtn, R.drawable.ic_next, 13, 13, 60, p.ink);
 
-        // 3. Car / Clock widget (full-bleed Nano scene, NO inner box, NO border, NO white panel).
-        int cw = 796, ch = 258;
-        FrameLayout car = put(page1, new FrameLayout(this), 0, 324, cw, ch);
+        // Car and clock follow the reference bounds.
+        int cw = 784, ch = 246;
+        FrameLayout car = put(page1, new FrameLayout(this), 0, 309, cw, ch);
         GradientDrawable carMask = new GradientDrawable();
         carMask.setColor(0xFF181B35);
-        carMask.setCornerRadius(px(28));
+        carMask.setCornerRadius(px(24));
         car.setBackground(carMask);
         car.setClipToOutline(true);
-        gauge = put(car, new CarClock(this, p, figures, medium, CarArt.chosen(this)), 0, 0, cw, ch);
+        gauge = put(car, new CarClock(this, p, figures, medium, null), 0, 0, cw, ch);
         gauge.setAurora(auroraBg);
         gauge.setAnimationEnabled(Store.prefs(this).getBoolean("car_anim", true));
-        FrameLayout carTap = button(car, "Choose your car", 0, 0, 390, ch, this::openCar);
-        carTap.setOnLongClickListener(v -> { toggleDemoBar(); return true; });
-        FrameLayout level = button(car, "Fuel left", 398, 14, cw - 416, 130, () -> {
-            if (!fuelLog) openCar(); else if (fuel.has("litres_left")) nearby(fuel.cng() ? "CNG station" : "fuel station"); else openFuel("refuel");
-        });
-        range = text(level, "", 0, 6, cw - 416, 84, 72, figures, Color.WHITE, Gravity.CENTER);
-        rangeText = text(level, "", 0, 92, cw - 416, 30, 20, medium, 0xCCDFE4F5, Gravity.CENTER);
+        FrameLayout carTap = button(car, "Car settings", 0, 0, 355, ch, this::openCar);
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            carTap.setOnLongClickListener(v -> { toggleDemoBar(); return true; });
+        range = text(car, "", 363, 16, 404, 77, 68, figures, Color.WHITE, Gravity.CENTER);
+        rangeText = text(car, "", 363, 97, 404, 32, 22, medium, 0xCCDFE4F5, Gravity.CENTER);
         for (int i = 0; i < 3; i++) {
-            int chipW = 122, gap = 10, sx = 402 + i * (chipW + gap);
-            FrameLayout chip = glassPanel(car, sx, 158, chipW, 78, 18, 0x38FFFFFF);
-            stat[i] = text(chip, "", 4, 12, chipW - 8, 34, 24, figures, Color.WHITE, Gravity.CENTER);
-            statText[i] = text(chip, "", 4, 46, chipW - 8, 22, 13, medium, 0xCCDFE4F5, Gravity.CENTER);
+            int x = 363 + i * 138;
+            FrameLayout chip = glassPanel(car, x, 150, 128, 74, 17, 0x40FFFFFF);
+            stat[i] = text(chip, "", 4, 10, 120, 37, 32, figures, Color.WHITE, Gravity.CENTER);
+            statText[i] = text(chip, "", 4, 46, 120, 20, 13, medium, 0xDDFFFFFF, Gravity.CENTER);
         }
-        button(car, "Figures", 398, 154, cw - 416, 88, () -> { if (fuelLog) openFuel("dashboard"); });
+        button(car, "Trip details", 363, 150, 404, 74, () -> { if (fuelLog) openFuel("dashboard"); else openClock(); });
 
-        // 4. Mute widget (always reachable on Page 1).
-        int mutw = 320, muth = 258;
-        muteTile = glassPanel(page1, 812, 324, mutw, muth, 28, p.glass);
+        int mutw = 315, muth = 246;
+        muteTile = glassPanel(page1, 801, 309, mutw, muth, 24, p.glass);
         FrameLayout m = button((ViewGroup) muteTile, "Mute", 0, 0, mutw, muth, this::mute);
-        muteIcon = icon(m, R.drawable.ic_sound, (mutw - 76) / 2, 54, 76, p.ink);
-        muteText = text(m, "Mute", 16, 148, mutw - 32, 48, 34, bold, p.ink, Gravity.CENTER);
+        muteIcon = icon(m, R.drawable.ic_sound, (mutw - 70) / 2, 51, 70, p.ink);
+        muteText = text(m, "Mute", 16, 139, mutw - 32, 48, 34, bold, p.ink, Gravity.CENTER);
 
         // ================= PAGE 2 =================
         // 1. Weather + AQI gradient widget (readable, category-colored AQI, zero truncation).
@@ -539,7 +534,7 @@ public class HomeActivity extends Activity {
         wxBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[] {p.light ? 0xFF3E94FF : 0xFF1E56C5, p.light ? 0xFF1E6BE6 : 0xFF0E307A});
         wxBg.setCornerRadius(px(28));
-        wxBg.setStroke(Math.max(1, Math.round(grid.scale)), p.stroke);
+        wxBg.setStroke(Math.max(1, Math.round(layoutScale)), p.stroke);
         air.setBackground(wxBg);
         air.setClipToOutline(true);
         aqiStripe = put(air, new View(this), 0, 0, 0, 0); // kept non-null for compatibility
@@ -607,8 +602,8 @@ public class HomeActivity extends Activity {
         muteIcon2 = icon((ViewGroup) muteTile2, R.drawable.ic_sound, (sw - 68) / 2, 40, 68, p.ink);
         muteText2 = text((ViewGroup) muteTile2, "Mute", 8, 120, sw - 16, 36, 22, bold, p.ink, Gravity.CENTER);
 
-        // Centered tappable page indicator dots (● ○).
-        FrameLayout dotWrap = button(root, "Switch page", 134 + (pw - 140) / 2, 598, 140, 48,
+        // Centered tappable page indicator dots (â— â—‹).
+        FrameLayout dotWrap = button(root, "Switch page", 132 + (pw - 140) / 2, 573, 140, 48,
                 () -> pager.goTo(pager.page() == 0 ? 1 : 0, true));
         pageDots[0] = new View(this);
         pageDots[1] = new View(this);
@@ -617,7 +612,7 @@ public class HomeActivity extends Activity {
         updateDots(pager.page());
 
         frame.removeAllViews();
-        frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        frame.addView(root, new FrameLayout.LayoutParams(px(1280), px(629), Gravity.CENTER));
         if (!entered && android.animation.ValueAnimator.areAnimatorsEnabled()) {
             entered = true;
             for (int i = 0; i < page1.getChildCount(); i++) {
@@ -644,7 +639,7 @@ public class HomeActivity extends Activity {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
         g.setCornerRadius(px(radius));
-        g.setStroke(Math.max(1, Math.round(grid.scale)), p.stroke);
+        g.setStroke(Math.max(1, Math.round(layoutScale)), p.stroke);
         f.setBackground(g);
         f.setClipToOutline(true);
         return put(in, f, x, y, w, h);
@@ -662,8 +657,8 @@ public class HomeActivity extends Activity {
         if (chosen != null && chosen.equals(Apps.button(this, slot))) {
             try {
                 android.content.pm.ActivityInfo a = getPackageManager().getActivityInfo(ComponentName.unflattenFromString(chosen), 0);
-                label = a.loadLabel(getPackageManager()).toString();
-                own = a.loadIcon(getPackageManager());
+                label = slot == Apps.MUSIC ? "Music" : a.loadLabel(getPackageManager()).toString();
+                own = slot == Apps.MUSIC ? null : a.loadIcon(getPackageManager());
             } catch (PackageManager.NameNotFoundException ignored) {}
         }
         FrameLayout b = button(in, label, 10, y, 84, 84, () -> openButton(slot, name));
@@ -685,8 +680,8 @@ public class HomeActivity extends Activity {
         if (chosen != null && chosen.equals(Apps.button(this, slot))) {
             try {
                 android.content.pm.ActivityInfo a = getPackageManager().getActivityInfo(ComponentName.unflattenFromString(chosen), 0);
-                label = a.loadLabel(getPackageManager()).toString();
-                own = a.loadIcon(getPackageManager());
+                label = slot == Apps.MUSIC ? "Music" : a.loadLabel(getPackageManager()).toString();
+                own = slot == Apps.MUSIC ? null : a.loadIcon(getPackageManager());
             } catch (PackageManager.NameNotFoundException ignored) {}
         }
         FrameLayout b = button(in, label, n * sw, 0, sw, 190, () -> openButton(slot, name));
@@ -717,11 +712,6 @@ public class HomeActivity extends Activity {
         d.setBounds(0, 0, s, s);
         d.draw(c);
         c.restore();
-        android.graphics.Paint rim = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        rim.setStyle(android.graphics.Paint.Style.STROKE);
-        rim.setStrokeWidth(Math.max(1f, s * 0.018f));
-        rim.setColor(0x2EFFFFFF);
-        c.drawPath(path, rim);
         return bm;
     }
 
@@ -779,8 +769,8 @@ public class HomeActivity extends Activity {
         if (chosen != null && chosen.equals(Apps.button(this, slot))) {
             try {
                 android.content.pm.ActivityInfo a = getPackageManager().getActivityInfo(ComponentName.unflattenFromString(chosen), 0);
-                label = a.loadLabel(getPackageManager()).toString();
-                own = a.loadIcon(getPackageManager());
+                label = slot == Apps.MUSIC ? "Music" : a.loadLabel(getPackageManager()).toString();
+                own = slot == Apps.MUSIC ? null : a.loadIcon(getPackageManager());
             } catch (PackageManager.NameNotFoundException e) { /* Removed since: the usual app takes over. */ }
         }
         ImageView i = shortcut(in, n, label, icon, () -> openButton(slot, name));
@@ -808,52 +798,28 @@ public class HomeActivity extends Activity {
     private static String figure(double v, int decimals) { return String.format(Locale.ROOT, "%." + decimals + "f", v); }
 
     private void showCar() {
-        if (root == null) return;
+        if (root == null || range == null) return;
         Logic.Trip t = DriveService.trip;
         boolean drive = t.mode == Logic.Trip.DRIVE;
-        int limit = Store.prefs(this).getInt("limit", 0);
-        double v = Logic.dist(DriveService.kmh), kmpl = fuelLog ? fuel.kmpl() : 0, since = 0;
-        boolean over = limit > 0 && v > limit;
-            gauge.speed(v < 0 ? "--" : String.valueOf(Math.round(v)), v < 0 ? "no GPS signal" : over ? Logic.speedUnit() + ", limit " + limit : Logic.speedUnit(), over, DriveService.kmh);
-        gauge.driving(drive, visible);
-        String tripKm = figure(Logic.dist(t.km), 1) + " " + Logic.distUnit(), minutes = t.minutes() + " min";
         boolean clockOk = Store.clockSet(this);
         java.time.ZonedDateTime nowDt = java.time.Instant.ofEpochMilli(Store.now()).atZone(java.time.ZoneId.systemDefault());
-        if (gauge != null && clockOk) gauge.updateTimeScene(nowDt);
+        if (gauge != null) {
+            gauge.speed("", "", false, DriveService.kmh);
+            if (clockOk) gauge.updateTimeScene(nowDt);
+        }
+        String time = clockOk ? nowDt.format(java.time.format.DateTimeFormatter.ofPattern(Logic.h24 ? "HH:mm" : "h:mm", Locale.ROOT)) : "--:--";
+        set(range, time);
+        set(rangeText, clockOk ? nowDt.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH))
+            + (drive && DriveService.kmh >= 0 ? "  ·  " + Math.round(Logic.dist(DriveService.kmh)) + " " + Logic.speedUnit() : "") : "Waiting for the time");
         if (dockTime != null) {
-            set(dockTime, clockOk ? nowDt.format(java.time.format.DateTimeFormatter.ofPattern(Logic.h24 ? "HH:mm" : "h:mm", Locale.ROOT)) : "--:--");
+            set(dockTime, time);
             set(dockDate, clockOk ? nowDt.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)) : "");
         }
-
-        if (fuelLog) {
-            since = fuel.has("as_of") ? DriveService.log(this).since(fuel.time("as_of")) : 0;
-            double litres = fuel.litres(since);
-            boolean cng = fuel.cng();
-            boolean known = !Double.isNaN(litres);
-            double km = known ? litres * kmpl : 0;
-            boolean low = known && (kmpl > 0 ? km < 60 : litres < (cng ? 2 : 5));
-            set(range, !known ? "--" : kmpl > 0 ? Math.round(Logic.dist(km)) + " " + Logic.distUnit() : Math.round(Logic.volume(litres, cng)) + " " + Logic.volumeUnit(cng));
-            range.setTextColor(low ? p.warn : p.ink);
-            set(rangeText, !known ? "Tap to add a refuel" : low ? (cng ? "Low CNG" : "Low fuel") + ", tap to find a station" : (fuel.num("litres_known") == 0 ? "or more of " : "of ") + (cng ? "CNG left" : "fuel left"));
-            if (t.mode != Logic.Trip.READY) {
-                stats(tripKm, "this trip", minutes, "time", kmpl > 0 ? figure(Logic.volume(t.km / kmpl, cng), 1) + " " + Logic.volumeUnit(cng) : "--", cng ? "CNG used" : "fuel used");
-            } else {
-                boolean service = fuel.has("service_km_left");
-                double left = fuel.num("service_km_left") - since;
-                stats(kmpl > 0 ? figure(Logic.economy(kmpl, cng), 1) : "--", Logic.economyUnit(cng),
-                    fuel.has("month_fuel") ? Logic.money(fuel.text("currency"), fuel.num("month_fuel")) : "--", "this month",
-                    service ? Math.abs(Math.round(Logic.dist(left))) + " " + Logic.distUnit() : "--", service && left < 0 ? "service late" : "to service");
-            }
-        } else {
-            range.setTextColor(p.ink);
-            set(range, clockOk ? nowDt.format(java.time.format.DateTimeFormatter.ofPattern(Logic.h24 ? "HH:mm" : "h:mm", Locale.ROOT)) : "--:--");
-            set(rangeText, clockOk ? nowDt.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)) : "Waiting for the time");
-            long midnight = nowDt.toLocalDate().atStartOfDay(nowDt.getZone()).toInstant().toEpochMilli();
-            Logic.DriveLog log = DriveService.log(this);
-            String week = Math.round(Logic.dist(log.since(midnight - 6 * 86400000L))) + " " + Logic.distUnit();
-            if (t.mode != Logic.Trip.READY) stats(tripKm, "this trip", minutes, "time", week, "last 7 days");
-            else stats(Math.round(Logic.dist(log.since(midnight))) + " " + Logic.distUnit(), "today", week, "last 7 days", Math.round(Logic.dist(log.total)) + " " + Logic.distUnit(), "since installed");
-        }
+        long midnight = nowDt.toLocalDate().atStartOfDay(nowDt.getZone()).toInstant().toEpochMilli();
+        Logic.DriveLog log = DriveService.log(this);
+        stats(Math.round(Logic.dist(log.since(midnight))) + " " + Logic.distUnit(), "today",
+              Math.round(Logic.dist(log.since(midnight - 6 * 86400000L))) + " " + Logic.distUnit(), "last 7 days",
+              Math.round(Logic.dist(log.total)) + " " + Logic.distUnit(), "since installed");
 
         long timer = Store.prefs(this).getLong("parked", 0);
         if (drive && timer != 0) { Store.prefs(this).edit().remove("parked").apply(); timer = 0; }
@@ -888,7 +854,7 @@ public class HomeActivity extends Activity {
         for (int i = 0; i < 3; i++) {
             if (!TextUtils.equals(stat[i].getText(), s[i * 2])) {
                 stat[i].setText(s[i * 2]);
-                stat[i].setTextSize(TypedValue.COMPLEX_UNIT_PX, px(s[i * 2].length() > 8 ? 28 : 36)); // Large amounts of money.
+                stat[i].setTextSize(TypedValue.COMPLEX_UNIT_PX, px(s[i * 2].length() > 8 ? 26 : 32)); // Large amounts of money.
             }
             set(statText[i], s[i * 2 + 1]);
         }
@@ -955,15 +921,15 @@ public class HomeActivity extends Activity {
         boolean on = m != null ? Media.playing(m) : !media.allowed && getSystemService(AudioManager.class).isMusicActive();
         String key = "";
         if (!media.allowed) {
-            set(songEyebrow, "PERMISSION NEEDED");
-            set(song, "Show song names");
-            set(songState, "Tap to allow access");
-            musicArt.setImageResource(R.drawable.music_empty_art);
+            set(songEyebrow, "READY");
+            set(song, "Nothing playing");
+            set(songState, "Tap play for Music");
+            setArtwork(musicArt, null, 18);
         } else if (m == null) {
             set(songEyebrow, "READY");
             set(song, "Nothing playing");
-            set(songState, media.lastApp().isEmpty() ? "Play music in any app" : "Tap play for " + Apps.name(this, media.lastApp()));
-            musicArt.setImageResource(R.drawable.music_empty_art);
+            set(songState, media.lastApp().isEmpty() ? "Tap play for Music" : "Tap play for " + Apps.name(this, media.lastApp()));
+            setArtwork(musicArt, null, 18);
         } else {
             String title = Media.title(m), artist = Media.artist(m), app = Apps.name(this, m.getPackageName());
             key = m.getPackageName() + ":" + (title == null ? "" : title);
@@ -971,7 +937,7 @@ public class HomeActivity extends Activity {
             set(song, title == null ? app : title);
             set(songState, (artist != null && !artist.isEmpty() ? artist + " \u2022 " : "") + app);
             Bitmap art = Media.art(m);
-            if (art != null) musicArt.setImageBitmap(art); else musicArt.setImageResource(R.drawable.music_empty_art);
+            setArtwork(musicArt, art, 18);
             if (!key.equals(lastArtKey)) {
                 lastArtKey = key;
                 lastArtColor = art != null ? sampleColor(art, p.light ? 0xFF3A7BD5 : 0xFF5A2E82) : (p.light ? 0xFF3A7BD5 : 0xFF5A2E82);
@@ -983,6 +949,23 @@ public class HomeActivity extends Activity {
         play.setImageResource(on && !muted ? R.drawable.ic_glyph_pause : R.drawable.ic_glyph_play);
         prev.setAlpha(!media.allowed || Media.can(m, PlaybackState.ACTION_SKIP_TO_PREVIOUS) ? 1f : 0.35f);
         next.setAlpha(!media.allowed || Media.can(m, PlaybackState.ACTION_SKIP_TO_NEXT) ? 1f : 0.35f);
+    }
+
+    private void setArtwork(ImageView view, Bitmap art, int radius) {
+        if (art == null) {
+            view.setClipToOutline(false);
+            view.setBackground(null);
+            view.setImageResource(R.drawable.ic_apple_music);
+        } else {
+            if (view.getBackground() == null) {
+                GradientDrawable mask = new GradientDrawable();
+                mask.setColor(Color.TRANSPARENT);
+                mask.setCornerRadius(px(radius));
+                view.setBackground(mask);
+            }
+            view.setClipToOutline(true);
+            view.setImageBitmap(art);
+        }
     }
 
     private static int sampleColor(Bitmap bm, int fallback) {
@@ -1083,11 +1066,7 @@ public class HomeActivity extends Activity {
 
     // ---- Music and sound ----
     private void openPlayer() {
-        if (!media.allowed) {
-            allowSongs();
-            return;
-        }
-        MediaController m = media.current();
+        MediaController m = media.allowed ? media.current() : null;
         openApp(m == null ? media.lastApp() : m.getPackageName());
     }
 
@@ -1195,7 +1174,7 @@ public class HomeActivity extends Activity {
             if (l == null || SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos() > 60_000_000_000L) say(located() ? "No GPS signal here. Try again outside" : "Allow location in Settings first");
             else savePlace(name, String.format(Locale.ROOT, "%.6f,%.6f", l.getLatitude(), l.getLongitude()));
         });
-        choice(s, 240, "Use my maps app", "Searches for the place you saved there as " + name, R.drawable.ic_maps, () -> savePlace(name, name));
+        choice(s, 240, "Use my maps app", "Searches for the place you saved there as " + name, R.drawable.ic_apple_maps, () -> savePlace(name, name));
     }
 
     private void choice(FrameLayout in, int y, String title, String sub, int icon, Runnable tap) {
@@ -1273,7 +1252,7 @@ public class HomeActivity extends Activity {
         offer.setBackgroundColor(0xB3000000);
         offer.setClickable(true); // Nothing behind it can be tapped.
         frame.addView(offer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        int all = Math.round((frame.getWidth() - frame.getPaddingLeft() - frame.getPaddingRight()) / grid.scale), high = Math.round((frame.getHeight() - frame.getPaddingTop() - frame.getPaddingBottom()) / grid.scale);
+        int all = 1280, high = 629;
         int w = 800, h = 376, way = Home.way(this);
         FrameLayout card = panel(offer, (all - w) / 2, (high - h) / 2, w, h);
         text(card, "Make Car OS your home screen?", 40, 32, w - 80, 60, 40, figures, p.ink, Gravity.START);
@@ -1339,7 +1318,7 @@ public class HomeActivity extends Activity {
         GradientDrawable cpBg = new GradientDrawable();
         cpBg.setColor(0xFF141416);
         cpBg.setCornerRadius(px(22));
-        cpBg.setStroke(Math.max(1, Math.round(grid.scale)), 0x26FFFFFF);
+        cpBg.setStroke(Math.max(1, Math.round(layoutScale)), 0x26FFFFFF);
         clockPlayer.setBackground(cpBg);
         clockPlayer.setClipToOutline(true);
         clockPlayer.setClickable(true);
@@ -1353,11 +1332,6 @@ public class HomeActivity extends Activity {
 
         clockArt = new ImageView(this);
         clockArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        GradientDrawable cabg = new GradientDrawable();
-        cabg.setColor(0xFF28282B);
-        cabg.setCornerRadius(px(12));
-        clockArt.setBackground(cabg);
-        clockArt.setClipToOutline(true);
         put(clockPlayer, clockArt, 18, 17, 54, 54);
 
         clockSong = text(clockPlayer, "", 86, 17, 560, 28, 22, bold, Color.WHITE, Gravity.START);
@@ -1421,7 +1395,7 @@ public class HomeActivity extends Activity {
             set(clockSong, title == null ? app : title);
             set(clockArtist, artist != null && !artist.isEmpty() ? artist + " \u2022 " + app : app);
             Bitmap art = Media.art(m);
-            if (art != null) clockArt.setImageBitmap(art); else clockArt.setImageResource(R.drawable.music_empty_art);
+            setArtwork(clockArt, art, 12);
             clockPlayBtn.setImageResource(R.drawable.ic_glyph_pause);
             long dur = m.getMetadata() != null ? m.getMetadata().getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) : 0;
             long pos = m.getPlaybackState() != null ? m.getPlaybackState().getPosition() : 0;
@@ -1540,7 +1514,7 @@ public class HomeActivity extends Activity {
             int n = i;
             CarArt art = new CarArt(i, colour, null);
             FrameLayout b = button(s, CarArt.SHAPE[i], i * third, 98, third, 212, () -> saveCar(n, colour));
-            float k = grid.scale;
+            float k = layoutScale;
             put(b, new View(this) {
                 @Override protected void onDraw(android.graphics.Canvas c) { c.scale(k, k); art.draw(c, 0, 0, 255); }
             }, (third - 236) / 2, 24, 236, 124);
@@ -1746,7 +1720,7 @@ public class HomeActivity extends Activity {
         if (demoBar != null) { closeDemoBar(); return; }
         if (root == null || gauge == null) return;
         // Dock cleanly along the bottom strip so Map title, Music icon, car & wheels are NEVER covered.
-        demoBar = glassPanel(root, 134, 594, 1132, 54, 18, 0xEC101324);
+        demoBar = glassPanel(root, 132, 573, 1116, 54, 18, 0xEC101324);
         demoBar.setElevation(px(12));
 
         android.widget.LinearLayout row = new android.widget.LinearLayout(this);
@@ -1835,7 +1809,7 @@ public class HomeActivity extends Activity {
         demoLabel = null;
         if (gauge != null) {
             gauge.setDemoSpeed(-1f);
-            gauge.setSceneOverride(-1);
+            // Keep the selected debug scene until Auto is chosen.
         }
     }
 }

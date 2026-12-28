@@ -23,7 +23,7 @@ final class Apps {
     private static final String[] MAPS = {GOOGLE_MAPS, "com.google.android.apps.mapslite", "com.waze", "com.mmi.maps", "app.organicmaps", "net.osmand", "net.osmand.plus"};
     private static final String[][] FIRST = {
         {"com.google.android.youtube", "org.schabi.newpipe", "InfinityLoop1309.NewPipeEnhanced", "org.videolan.vlc"},
-        {"com.spotify.music", "com.google.android.apps.youtube.music", "com.jio.media.jiobeats", "com.gaana", "com.metrolist.music", "org.oxycblt.auxio"},
+        {"app.caros.music", "com.spotify.music", "com.google.android.apps.youtube.music", "com.jio.media.jiobeats", "com.gaana", "com.metrolist.music", "org.oxycblt.auxio"},
         {FUEL}, {},
     };
     /** Makers name their own apps differently, but nearly always with one of these words. */
@@ -33,6 +33,7 @@ final class Apps {
     private static final Map<String, Object[]> KNOWN = new HashMap<>();
     static {
         Object[][] k = {
+            {"app.caros.music", "Music", R.drawable.ic_apple_music},
             {FUEL, "Fuel log", R.drawable.ic_pump}, {"com.android.settings", "Settings", R.drawable.ic_settings}, {"com.android.vending", "Play Store", R.drawable.ic_store},
             {GOOGLE_MAPS, "Google Maps", R.drawable.ic_pin}, {"com.android.chrome", "Chrome", R.drawable.ic_web}, {"com.android.bluetooth", "Bluetooth", R.drawable.ic_bluetooth},
         };

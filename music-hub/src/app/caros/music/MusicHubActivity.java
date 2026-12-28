@@ -44,7 +44,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Spotify-inspired original dark car music hub optimized for 1024x600 and 1 GB RAM. */
+/** Music library and playback interface optimized for 1024x600 and 1 GB RAM. */
 public class MusicHubActivity extends Activity implements MusicService.Listener {
     private static final int BG = 0xFF121212, RAIL = 0xFF000000, CARD = 0xFF1E1E1E,
             CARD_HI = 0xFF282828, BAR = 0xFF181818, GREEN = 0xFF1ED760,
@@ -201,7 +201,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
         vertical.addView(body, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        body.addView(buildLeftRail(), new LinearLayout.LayoutParams(dp(116), ViewGroup.LayoutParams.MATCH_PARENT));
+        body.addView(buildLeftRail(), new LinearLayout.LayoutParams(dp(164), ViewGroup.LayoutParams.MATCH_PARENT));
 
         content = new FrameLayout(this);
         content.setBackgroundColor(BG);
@@ -225,22 +225,22 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
         LinearLayout rail = new LinearLayout(this);
         rail.setOrientation(LinearLayout.VERTICAL);
         rail.setBackgroundColor(RAIL);
-        rail.setPadding(dp(10), dp(18), dp(10), dp(16));
+        rail.setPadding(dp(12), dp(20), dp(12), dp(16));
 
         // Brand mark (original emerald bars icon)
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.HORIZONTAL);
         brand.setGravity(Gravity.CENTER_VERTICAL);
-        brand.setPadding(dp(6), 0, 0, dp(22));
+        brand.setPadding(dp(6), 0, 0, dp(30));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_app);
         brand.addView(logo, new LinearLayout.LayoutParams(dp(28), dp(28)));
-        TextView bt = label("Hub", 16, tfBold, WHITE);
+        TextView bt = label("Music", 19, tfBold, WHITE);
         bt.setPadding(dp(8), 0, 0, 0);
         brand.addView(bt);
         rail.addView(brand);
 
-        String[] names = {"Home", "Search", "Library"};
+        String[] names = {"Home", "Search", "Your Library"};
         int[] icons = {R.drawable.ic_home, R.drawable.ic_search, R.drawable.ic_library};
         for (int i = 0; i < 3; i++) {
             int idx = i;
@@ -254,7 +254,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
             ImageView iv = new ImageView(this);
             iv.setImageResource(icons[i]);
             item.addView(iv, new LinearLayout.LayoutParams(dp(20), dp(20)));
-            TextView tv = label(names[i], 14, tfBold, SOFT);
+            TextView tv = label(names[i], 15, tfBold, SOFT);
             tv.setPadding(dp(10), 0, 0, 0);
             item.addView(tv);
             pressable(item, () -> selectTab(idx));
@@ -271,7 +271,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
         for (int i = 0; i < 3; i++) {
             boolean active = i == t;
             navItems[i].setBackground(roundRect(active ? 0xFF1E1E1E : Color.TRANSPARENT, dp(10), 0));
-            navIcons[i].setImageTintList(ColorStateList.valueOf(active ? GREEN : SOFT));
+            navIcons[i].setImageTintList(ColorStateList.valueOf(active ? WHITE : SOFT));
             navLabels[i].setTextColor(active ? WHITE : SOFT);
         }
         renderTab();
@@ -288,72 +288,84 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
     private View buildHome() {
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
+        GradientDrawable backdrop = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0xFF204B35, 0xFF18271E, BG, BG});
+        sv.setBackground(backdrop);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(20), dp(18), dp(20), dp(20));
+        col.setPadding(dp(24), dp(22), dp(24), dp(24));
 
-        // Greeting header
-        col.addView(label(greeting(), 26, tfBold, WHITE));
-        TextView sub = label(allSongs.size() + " local tracks ready", 13, tfMed, SOFT);
-        sub.setPadding(0, dp(2), 0, dp(16));
-        col.addView(sub);
+        TextView greeting = label(greeting(), 32, tfBold, WHITE);
+        greeting.setLetterSpacing(-0.035f);
+        greeting.setPadding(0, 0, 0, dp(18));
+        col.addView(greeting);
 
-        // 3 Source Cards on top: Pendrive, Spotify, YouTube Music
+        TextView sourcesHead = label("Music sources", 21, tfBold, WHITE);
+        sourcesHead.setPadding(0, 0, 0, dp(12));
+        col.addView(sourcesHead);
         LinearLayout sources = new LinearLayout(this);
         sources.setOrientation(LinearLayout.HORIZONTAL);
-        sources.addView(sourceCard("Pendrive", allSongs.size() + " songs", R.drawable.ic_usb, 0xFF1ED760, 0xFF0E5E2A, () -> {
-            openGroup = null;
-            libTab = LIB_SONGS;
+        sources.addView(sourceCard("Local music", allSongs.size() + " songs", R.drawable.ic_app,
+                () -> openLibraryTab(LIB_SONGS)), lpWeighted(0, 8));
+        sources.addView(sourceCard("Spotify", installed(PKG_SPOTIFY) ? "Open app" : "Not installed",
+                R.drawable.ic_spotify, () -> openExternal(PKG_SPOTIFY, "Spotify")), lpWeighted(4, 4));
+        sources.addView(sourceCard("YouTube Music", installed(PKG_YT_MUSIC) ? "Open app" : "Not installed",
+                R.drawable.ic_youtubemusic, () -> openExternal(PKG_YT_MUSIC, "YouTube Music")), lpWeighted(8, 0));
+        col.addView(sources, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(66)));
+
+        TextView shortcutsHead = label("Your shortcuts", 21, tfBold, WHITE);
+        shortcutsHead.setPadding(0, dp(22), 0, dp(12));
+        col.addView(shortcutsHead);
+        LinearLayout shortcuts = new LinearLayout(this);
+        shortcuts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(homeShortcut("Liked Songs", R.drawable.ic_heart_fill, 0xFF5038A0, () -> {
+            List<Library.Group> groups = Library.playlists(this, allSongs);
+            openGroup = groups.get(groups.size() - 1);
             selectTab(TAB_LIB);
-        }), lpWeighted(0, 10));
-        sources.addView(sourceCard("Spotify", installed(PKG_SPOTIFY) ? "Open app" : "Not installed", R.drawable.ic_waves, 0xFF1DB954, 0xFF0A4721, () -> openExternal(PKG_SPOTIFY, "Spotify")), lpWeighted(5, 5));
-        sources.addView(sourceCard("YouTube Music", installed(PKG_YT_MUSIC) ? "Open app" : "Not installed", R.drawable.ic_ytmusic, 0xFFFF3B30, 0xFF6B100B, () -> openExternal(PKG_YT_MUSIC, "YouTube Music")), lpWeighted(10, 0));
-        col.addView(sources, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72)));
+        }), shortcutParams(false));
+        row.addView(homeShortcut("All Songs", R.drawable.ic_note, 0xFF1B7754, () -> openLibraryTab(LIB_SONGS)), shortcutParams(true));
+        shortcuts.addView(row);
+        row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(homeShortcut("Albums", R.drawable.ic_disc, 0xFF345C99, () -> openLibraryTab(LIB_ALBUMS)), shortcutParams(false));
+        row.addView(homeShortcut("Folders", R.drawable.ic_folder, 0xFF885324, () -> openLibraryTab(LIB_FOLDERS)), shortcutParams(true));
+        shortcuts.addView(row);
+        col.addView(shortcuts);
 
-        // Quick-access compact cards (2x2 or single row of 4)
-        TextView qaHead = label("Quick access", 16, tfBold, WHITE);
-        qaHead.setPadding(0, dp(18), 0, dp(10));
-        col.addView(qaHead);
-
-        LinearLayout qa = new LinearLayout(this);
-        qa.setOrientation(LinearLayout.HORIZONTAL);
-        qa.addView(quickCard("All Songs", R.drawable.ic_note, 0xFF1ED760, () -> { openGroup = null; libTab = LIB_SONGS; selectTab(TAB_LIB); }), lpWeighted(0, 8));
-        qa.addView(quickCard("Albums", R.drawable.ic_disc, 0xFF2E77D0, () -> { openGroup = null; libTab = LIB_ALBUMS; selectTab(TAB_LIB); }), lpWeighted(4, 4));
-        qa.addView(quickCard("Folders", R.drawable.ic_folder, 0xFFFF9500, () -> { openGroup = null; libTab = LIB_FOLDERS; selectTab(TAB_LIB); }), lpWeighted(4, 4));
-        qa.addView(quickCard("Liked", R.drawable.ic_heart_fill, 0xFFE8115B, () -> {
-            List<Library.Group> pls = Library.playlists(this, allSongs);
-            openGroup = pls.get(pls.size() - 1);
-            selectTab(TAB_LIB);
-        }), lpWeighted(8, 0));
-        col.addView(qa, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
-
-        // Recently played album row with big cover art
-        TextView rpHead = label("Recently played", 18, tfBold, WHITE);
-        rpHead.setPadding(0, dp(20), 0, dp(10));
-        col.addView(rpHead);
-
+        TextView recentHead = label("Recently played", 23, tfBold, WHITE);
+        recentHead.setLetterSpacing(-0.025f);
+        recentHead.setPadding(0, dp(25), 0, dp(12));
+        col.addView(recentHead);
         List<Library.Song> recent = Library.recent(this, allSongs);
         if (recent.isEmpty()) {
-            TextView empty = label("No local songs found. Insert a USB pendrive or add audio to Music/.", 14, tfMed, MUTED);
-            empty.setPadding(0, dp(12), 0, dp(12));
+            LinearLayout empty = new LinearLayout(this);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setBackground(roundRect(CARD, dp(8), 0));
+            empty.setPadding(dp(18), dp(18), dp(18), dp(18));
+            empty.addView(label("Your listening history starts here", 16, tfBold, WHITE));
+            TextView hint = label("Add music to your device or connect a USB drive.", 13, tfMed, SOFT);
+            hint.setPadding(0, dp(6), 0, 0);
+            empty.addView(hint);
             col.addView(empty);
         } else {
             HorizontalScrollView hsv = new HorizontalScrollView(this);
             hsv.setHorizontalScrollBarEnabled(false);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout albums = new LinearLayout(this);
+            albums.setOrientation(LinearLayout.HORIZONTAL);
             for (int i = 0; i < recent.size(); i++) {
-                Library.Song s = recent.get(i);
+                Library.Song song = recent.get(i);
                 int idx = i;
-                View card = albumCard(s.title, s.artist, s, dp(138), () -> {
+                View card = albumCard(song.title, song.artist, song, dp(126), () -> {
                     if (svc != null) svc.playQueue(recent, idx, "Recently Played");
                     showNowPlaying();
                 });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(152), ViewGroup.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(142), ViewGroup.LayoutParams.WRAP_CONTENT);
                 lp.rightMargin = dp(12);
-                row.addView(card, lp);
+                albums.addView(card, lp);
             }
-            hsv.addView(row);
+            hsv.addView(albums);
             col.addView(hsv);
         }
 
@@ -361,22 +373,50 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
         return sv;
     }
 
-    private View sourceCard(String title, String sub, int iconRes, int cTop, int cBot, Runnable tap) {
+    private void openLibraryTab(int filter) {
+        openGroup = null;
+        libTab = filter;
+        selectTab(TAB_LIB);
+    }
+
+    private LinearLayout.LayoutParams shortcutParams(boolean right) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(54), 1f);
+        lp.leftMargin = right ? dp(5) : 0;
+        lp.rightMargin = right ? 0 : dp(5);
+        lp.bottomMargin = dp(10);
+        return lp;
+    }
+
+    private View homeShortcut(String title, int iconRes, int color, Runnable tap) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.HORIZONTAL);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setBackground(roundRect(0xFF303A33, dp(6), 0));
+        item.setClipToOutline(true);
+        FrameLayout cover = new FrameLayout(this);
+        cover.setBackgroundColor(color);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        cover.addView(icon, new FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER));
+        item.addView(cover, new LinearLayout.LayoutParams(dp(54), ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView name = label(title, 15, tfBold, WHITE);
+        name.setPadding(dp(12), 0, dp(8), 0);
+        item.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        pressable(item, tap);
+        return item;
+    }
+
+    private View sourceCard(String title, String sub, int iconRes, Runnable tap) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setBackground(roundRect(CARD, dp(12), 0x18FFFFFF));
         card.setPadding(dp(12), dp(10), dp(12), dp(10));
 
-        FrameLayout badge = new FrameLayout(this);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {cTop, cBot});
-        g.setCornerRadius(dp(10));
-        badge.setBackground(g);
         ImageView iv = new ImageView(this);
         iv.setImageResource(iconRes);
-        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER);
-        badge.addView(iv, ilp);
-        card.addView(badge, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        card.addView(iv, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
         LinearLayout txt = new LinearLayout(this);
         txt.setOrientation(LinearLayout.VERTICAL);
@@ -519,7 +559,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
             pressable(back, () -> { openGroup = null; renderTab(); });
             head.addView(back, new LinearLayout.LayoutParams(dp(36), dp(32)));
         }
-        head.addView(label(openGroup != null ? openGroup.name : "Pendrive Library", 24, tfBold, WHITE));
+        head.addView(label(openGroup != null ? openGroup.name : "Your Library", 24, tfBold, WHITE));
         col.addView(head);
 
         // Segmented filter pills when at top level
@@ -626,7 +666,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
         txt.addView(label(s.artist + " • " + s.folder, 12, tfMed, SOFT));
         row.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView dur = label(Library.time(s.duration), 12, tfMed, active ? GREEN : SOFT);
+        TextView dur = label(Library.time(s.duration), 12, tfMed, active ? WHITE : SOFT);
         dur.setFontFeatureSettings("tnum");
         row.addView(dur);
 
@@ -660,7 +700,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
         info.setOrientation(LinearLayout.VERTICAL);
         info.setPadding(dp(12), 0, dp(12), 0);
         miniTitle = label("Select a song", 14, tfBold, WHITE);
-        miniArtist = label("Pendrive ready", 12, tfMed, SOFT);
+        miniArtist = label("Music", 12, tfMed, SOFT);
         info.addView(miniTitle);
         info.addView(miniArtist);
         bar.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -867,7 +907,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
         boolean playing = svc != null && svc.isPlaying();
         if (s == null) {
             miniTitle.setText("Select a song");
-            miniArtist.setText("Pendrive ready");
+            miniArtist.setText("Music");
             miniPlay.setImageResource(R.drawable.ic_play);
             return;
         }

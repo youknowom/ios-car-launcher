@@ -53,26 +53,18 @@ final class AuroraBg extends View {
         Bitmap bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bm);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        p.setShader(new LinearGradient(0, 0, bw, bh,
-                scene == 0 ? 0xFF0E1B3A : scene == 1 ? 0xFF1A1024 : 0xFF070A1D,
-                0xFF090B1A, Shader.TileMode.CLAMP));
+        int[] colors = scene == 0
+            ? new int[] {0xFFB9D7EE, 0xFF8BB9DF, 0xFF4B245F, 0xFF3A114E, 0xFF1B0932}
+            : scene == 1
+            ? new int[] {0xFFFFB694, 0xFFEAA397, 0xFFAA687D, 0xFF46244F, 0xFF25233F}
+            : new int[] {0xFF121736, 0xFF1C2444, 0xFF1B2043, 0xFF191E3D, 0xFF171C36};
+        p.setShader(new LinearGradient(0, 0, bw, 0, colors,
+            new float[] {0f, .32f, .55f, .78f, 1f}, Shader.TileMode.CLAMP));
         cv.drawRect(0, 0, bw, bh, p);
-
-        if (scene == 0) {
-            glow(cv, p, bw * 0.22f, bh * 0.78f, bw * 0.56f, 0x88357AD6);
-            glow(cv, p, bw * 0.14f, bh * 0.20f, bw * 0.45f, 0x552256A6);
-            glow(cv, p, bw * 0.76f, bh * 0.22f, bw * 0.44f, 0x55422B82);
-        } else if (scene == 1) {
-            glow(cv, p, bw * 0.20f, bh * 0.74f, bw * 0.55f, 0x88CC5B29);
-            glow(cv, p, bw * 0.36f, bh * 0.88f, bw * 0.45f, 0x66A83254);
-            glow(cv, p, bw * 0.78f, bh * 0.18f, bw * 0.46f, 0x775E2485);
-        } else {
-            glow(cv, p, bw * 0.18f, bh * 0.24f, bw * 0.52f, 0x771C3B88);
-            glow(cv, p, bw * 0.76f, bh * 0.16f, bw * 0.48f, 0x885A1C8C);
-            glow(cv, p, bw * 0.58f, bh * 0.88f, bw * 0.52f, 0x5575185F);
-            glow(cv, p, bw * 0.12f, bh * 0.80f, bw * 0.42f, 0x66163F7A);
-        }
+        p.setShader(new LinearGradient(0, 0, 0, bh,
+            new int[] {0x00000000, 0x00000000, 0x66303751, 0xAA171C36},
+            new float[] {0f, .47f, .78f, 1f}, Shader.TileMode.CLAMP));
+        cv.drawRect(0, 0, bw, bh, p);
         return bm;
     }
 
