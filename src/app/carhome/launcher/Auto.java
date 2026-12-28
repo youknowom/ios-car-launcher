@@ -57,6 +57,7 @@ final class Auto {
     static void changed() { if (onChange != null) onChange.run(); }
 
     // ---- Is a phone connected? ----
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag") // External app broadcast; exported on API 33+, legacy overload on older Android.
     static void listen(Context c) {
         IntentFilter f = new IntentFilter(APP + ".SESSION_STATE");
         if (Build.VERSION.SDK_INT >= 33) c.registerReceiver(phone, f, Context.RECEIVER_EXPORTED); else c.registerReceiver(phone, f);

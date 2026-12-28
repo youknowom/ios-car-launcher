@@ -1,42 +1,30 @@
-# Car OS
+# Sarthi Car OS
 
-A lightweight home screen launcher for aftermarket Android car displays, customized from the MIT-licensed **[Car Home v1.3.0](https://github.com/mrtanmaypandey/car-home/tree/v1.3.0)** by Tanmay Pandey.
-
-## What's customized in this fork
-- **iOS-style squircle vector icons:** All built-in icons regenerated via `icons.py` as flat rounded squircle vector drawables with clean white glyphs (zero PNGs, tiny APK).
-- **Colourful AQI & Weather tiles:** Added green `ic_aqi` squircle icon and updated offline/fog weather icons to vibrant colours.
-- **Matching music transport controls:** Previous, Play/Pause, and Next all use matching pink squircle buttons.
-- **Metric default:** Defaults to kilometres (`km`, `km/h`, `°C`) regardless of system locale (still switchable in **Settings → Units**).
-- **Fork branding & update URL:** App display name set to **Car OS**, and in-app **Update Car OS** points to `https://github.com/youknowom/car-os/releases/`.
+A lightweight Android launcher for landscape car displays. The home screen keeps a side dock and two swipeable widget pages. Sarthi voice controls are part of the launcher. Music Hub is a separate companion app in `music-hub/`.
 
 ## Features
-- Speed while driving, with an optional warning above a limit you choose
-- Optional fuel left, mileage, and monthly cost with [Fuel Log](https://github.com/mrtanmaypandey/fuel-log)
-- One tap to your maps app, Work, and Home
-- Optional Android Auto button powered by [Open Headunit](https://github.com/andreknieriem/open-headunit)
-- Unified music control panel and large Mute button
-- Air quality and weather with alerts for fog, rain, snow, ice, and storms
-- Four customizable app shortcut buttons (long-press to change)
-- Custom car shape & colour, or your own image
-- Day (light) and night (dark) modes
-- Optional welcome message on startup
 
-## Build & test
-Requires Android SDK (platform 36) and JDK 21.
+- Map, saved Home and Work destinations, music controls, car clock, GPS speed and trip distance, and mute.
+- A second page with weather and air quality, a parking timer, fuel search, and shortcuts for radio, appearance, settings and mute.
+- Day and night themes, configurable units and speed warning, car appearance, and an idle clock.
+- Sarthi push-to-talk, optional locally trained wake word, voice commands and configurable greetings. See [Sarthi setup](docs/SARTHI.md) for requirements and limitations.
+
+## Build and test
+
+Use JDK 21 and Android SDK platform 36.
 
 ```powershell
-.\gradlew.bat testDebugUnitTest assembleDebug
+.\gradlew.bat :assembleDebug :testDebugUnitTest :lintDebug :music-hub:assembleDebug
 ```
 
-Debug APK outputs to `build/outputs/apk/debug/CarHome-debug.apk`.
+The launcher APK is at `build/outputs/apk/debug/CarHome-debug.apk`. Install the Music Hub debug APK from `music-hub/build/outputs/apk/debug/` if you want the companion app. The debug launcher includes a visual preview receiver for emulator demonstrations. Release builds exclude it.
 
-## Privacy
-Car OS has no accounts, ads, analytics, or tracking. Location is sent only to Open-Meteo (rounded to ~1 km) for weather and air quality. GitHub is contacted only when you tap **Update Car OS** or **Install** for Open Headunit. See [PRIVACY.md](PRIVACY.md).
+## Permissions and external services
 
-## Credits & Licence
-Based on **[Car Home v1.3.0](https://github.com/mrtanmaypandey/car-home/tree/v1.3.0)** by **Tanmay Pandey**, licensed under the [MIT License](LICENSE).
+Location supports speed, trips and weather. Weather requests send a rounded position to Open-Meteo. Notification access provides media-session details. Microphone and optional Contacts access support Sarthi. Android speech providers may process voice or text online. See the [privacy policy](PRIVACY.md) for details.
 
-Weather and air quality data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).  
-[Open Headunit](https://github.com/andreknieriem/open-headunit) by André Rinas (AGPL-3.0) is a separate app for Android Auto; Car OS contains none of its code.
+Maps and Android Auto depend on separately installed apps. Test speech recognition, wake accuracy, GPS and audio routing on the actual car display before relying on them.
 
-# ios-car-launcher
+## Credits
+
+Based on [Car Home v1.3.0](https://github.com/mrtanmaypandey/car-home/tree/v1.3.0) by Tanmay Pandey. The original MIT notice is in [Third-party notices](THIRD_PARTY_NOTICES.md). Weather and air quality data are from [Open-Meteo](https://open-meteo.com/). Open Headunit by Andre Rinas is a separate optional app.

@@ -1,3 +1,9 @@
+# Third-party notices
+
+## Car Home
+
+The launcher is based on Car Home by Tanmay Pandey.
+
 MIT License
 
 Copyright (c) 2026 Tanmay Pandey

@@ -39,7 +39,7 @@ final class Home {
     static boolean ask(Activity a, int code) {
         int way = way(a);
         try {
-            if (way == QUESTION) { a.startActivityForResult(a.getSystemService(RoleManager.class).createRequestRoleIntent(RoleManager.ROLE_HOME), code); return true; }
+            if (Build.VERSION.SDK_INT >= 29 && way == QUESTION) { a.startActivityForResult(a.getSystemService(RoleManager.class).createRequestRoleIntent(RoleManager.ROLE_HOME), code); return true; }
             if (way == LIST) { a.startActivity(home().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; }
         } catch (RuntimeException e) { /* Left out by the display's maker: use the page. */ }
         return page(a);

@@ -17,6 +17,7 @@ final class AuroraBg extends View {
     private final boolean light;
     private final Bitmap[] caches = new Bitmap[3];
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final android.graphics.Rect destination = new android.graphics.Rect();
     private int cw, ch;
     private int prevScene = 0, activeScene = 0;
     private float fade = 1f;
@@ -53,6 +54,12 @@ final class AuroraBg extends View {
         Bitmap bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bm);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        if (light) {
+            p.setShader(new LinearGradient(0, 0, bw, bh,
+                    new int[] {0xFFDAE8F8, 0xFFE9EDF9, 0xFFD7DFF2}, null, Shader.TileMode.CLAMP));
+            cv.drawRect(0, 0, bw, bh, p);
+            return bm;
+        }
         int[] colors = scene == 0
             ? new int[] {0xFFB9D7EE, 0xFF8BB9DF, 0xFF4B245F, 0xFF3A114E, 0xFF1B0932}
             : scene == 1
@@ -76,7 +83,8 @@ final class AuroraBg extends View {
 
     @Override protected void onDraw(Canvas c) {
         if (caches[0] == null) return;
-        android.graphics.Rect dst = new android.graphics.Rect(0, 0, getWidth(), getHeight());
+        destination.set(0, 0, getWidth(), getHeight());
+        android.graphics.Rect dst = destination;
         if (fade < 1f && prevScene >= 0 && prevScene < 3 && caches[prevScene] != null) {
             paint.setAlpha(255);
             c.drawBitmap(caches[prevScene], null, dst, paint);

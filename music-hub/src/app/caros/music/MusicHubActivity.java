@@ -61,6 +61,9 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
 
     private Typeface tfBold, tfMed;
     private MusicService svc;
+    private String pendingVoiceQuery;
+    private boolean libraryReady;
+    private android.os.ResultReceiver voiceResult;
     private boolean bound;
 
     private List<Library.Song> allSongs = new ArrayList<>();
@@ -92,6 +95,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
             svc.setListener(MusicHubActivity.this);
             bound = true;
             refreshPlayback();
+            playVoiceQuery();
         }
         @Override public void onServiceDisconnected(ComponentName n) {
             bound = false;
@@ -115,8 +119,50 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
         bindService(s, conn, Context.BIND_AUTO_CREATE);
 
         buildShell();
+        readVoiceIntent(getIntent());
         checkPermissionAndScan();
         main.post(ticker);
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        readVoiceIntent(i);
+        playVoiceQuery();
+    }
+
+    private void readVoiceIntent(Intent i) {
+        if ("android.media.action.MEDIA_PLAY_FROM_SEARCH".equals(i.getAction())) {
+            String q = i.getStringExtra("query");
+            pendingVoiceQuery = q == null ? "" : q.trim();
+            voiceResult = i.getParcelableExtra("sarthi_result");
+        }
+    }
+
+    private void playVoiceQuery() {
+        if (pendingVoiceQuery == null || svc == null || !libraryReady) return;
+        String q = pendingVoiceQuery.toLowerCase(Locale.ROOT).replace('_', ' ');
+        pendingVoiceQuery = null;
+        List<Library.Song> hits = new ArrayList<>();
+        for (Library.Song song : allSongs) {
+            String label = (song.title + " " + song.artist + " " + song.album).toLowerCase(Locale.ROOT).replace('_', ' ');
+            if (q.isEmpty() || label.contains(q)) hits.add(song);
+        }
+        if (hits.isEmpty()) {
+            if (voiceResult != null) { voiceResult.send(0, null); voiceResult = null; }
+            android.widget.Toast.makeText(this, "No matching local songs", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        svc.playQueue(hits, 0, "Voice search");
+        android.os.ResultReceiver result = voiceResult; voiceResult = null;
+        if (result != null) main.postDelayed(new Runnable() {
+            int attempts;
+            @Override public void run() {
+                if (svc != null && svc.isPlaying()) result.send(1, null);
+                else if (++attempts >= 25 || svc == null) result.send(0, null);
+                else main.postDelayed(this, 200);
+            }
+        }, 200);
     }
 
     @Override protected void onDestroy() {
@@ -165,8 +211,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
                 : Manifest.permission.READ_EXTERNAL_STORAGE;
         if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {perm}, REQ_AUDIO);
-        }
-        scanLibrary();
+        } else scanLibrary();
     }
 
     private void scanLibrary() {
@@ -174,8 +219,10 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
             List<Library.Song> found = Library.scan(getApplicationContext());
             main.post(() -> {
                 allSongs = found;
+                libraryReady = true;
                 renderTab();
                 refreshPlayback();
+                playVoiceQuery();
             });
         });
     }
@@ -273,6 +320,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
             navItems[i].setBackground(roundRect(active ? 0xFF1E1E1E : Color.TRANSPARENT, dp(10), 0));
             navIcons[i].setImageTintList(ColorStateList.valueOf(active ? WHITE : SOFT));
             navLabels[i].setTextColor(active ? WHITE : SOFT);
+            navItems[i].setSelected(active);
         }
         renderTab();
     }
@@ -506,7 +554,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
 
         Runnable fill = () -> {
             results.removeAllViews();
-            String q = searchQuery.toLowerCase(Locale.ROOT).trim();
+            String q = searchQuery.toLowerCase(Locale.ROOT).replace('_', ' ').trim();
             List<Library.Song> hit = new ArrayList<>();
             for (Library.Song s : allSongs) {
                 if (q.isEmpty()
@@ -822,6 +870,7 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
         ctrl.addView(iconBtn(R.drawable.ic_prev, 32, 60, WHITE, () -> { if (svc != null) svc.prev(); }));
 
         FrameLayout bigBtn = new FrameLayout(this);
+        bigBtn.setContentDescription("Play or pause");
         bigBtn.setBackground(roundRect(WHITE, dp(36), 0));
         npPlay = new ImageView(this);
         npPlay.setImageResource(R.drawable.ic_play);
@@ -909,25 +958,31 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
             miniTitle.setText("Select a song");
             miniArtist.setText("Music");
             miniPlay.setImageResource(R.drawable.ic_play);
+            miniPlay.setContentDescription("Play");
             return;
         }
         miniTitle.setText(s.title);
         miniArtist.setText(s.artist);
         miniPlay.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        miniPlay.setContentDescription(playing ? "Pause" : "Play");
         loadArtAsync(s, miniArt, 96);
 
         npSource.setText("PLAYING FROM " + svc.sourceLabel().toUpperCase(Locale.ROOT));
         npTitle.setText(s.title);
         npArtist.setText(s.artist + " • " + s.album);
         npPlay.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        ((View) npPlay.getParent()).setContentDescription(playing ? "Pause" : "Play");
         npShuffle.setImageTintList(ColorStateList.valueOf(svc.isShuffle() ? GREEN : SOFT));
+        npShuffle.setSelected(svc.isShuffle());
         int rep = svc.repeatMode();
         npRepeat.setImageResource(rep == MusicService.REPEAT_ONE ? R.drawable.ic_repeat_one : R.drawable.ic_repeat);
         npRepeat.setImageTintList(ColorStateList.valueOf(rep == MusicService.REPEAT_OFF ? SOFT : GREEN));
+        npRepeat.setContentDescription(rep == MusicService.REPEAT_ONE ? "Repeat one" : rep == MusicService.REPEAT_ALL ? "Repeat all" : "Repeat off");
 
         boolean liked = Library.isFav(this, s);
         npFav.setImageResource(liked ? R.drawable.ic_heart_fill : R.drawable.ic_heart);
         npFav.setImageTintList(ColorStateList.valueOf(liked ? GREEN : WHITE));
+        npFav.setContentDescription(liked ? "Remove from liked songs" : "Like song");
 
         loadArtAsync(s, npArt, 320);
         int dom = Library.accentFor(this, s);
@@ -986,6 +1041,11 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
 
     private ImageView iconBtn(int res, int iconDp, int boxDp, int tint, Runnable tap) {
         ImageView iv = new ImageView(this);
+        String label = res == R.drawable.ic_prev ? "Previous song" : res == R.drawable.ic_next ? "Next song"
+                : res == R.drawable.ic_play ? "Play or pause" : res == R.drawable.ic_down ? "Close now playing"
+                : res == R.drawable.ic_heart ? "Like song" : res == R.drawable.ic_queue ? "Queue"
+                : res == R.drawable.ic_shuffle ? "Shuffle" : res == R.drawable.ic_repeat ? "Repeat" : "";
+        if (!label.isEmpty()) iv.setContentDescription(label);
         iv.setImageResource(res);
         iv.setImageTintList(ColorStateList.valueOf(tint));
         int pad = dp((boxDp - iconDp) / 2f);

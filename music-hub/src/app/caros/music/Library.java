@@ -110,12 +110,12 @@ final class Library {
             if (q == null) return out;
             while (q.moveToNext()) {
                 long id = q.getLong(0);
-                String title = clean(q.getString(1), "Unknown Track");
+                String path = q.getString(6);
+                String title = displayTitle(clean(q.getString(1), "Unknown Track"), path);
                 String artist = clean(q.getString(2), "Unknown Artist");
                 String album = clean(q.getString(3), "Pendrive");
                 long albumId = q.getLong(4);
                 long dur = q.getLong(5);
-                String path = q.getString(6);
                 String folder = folderName(path);
                 if (dur <= 0 && path == null) continue;
                 out.add(new Song(id, albumId, title, artist, album, Math.max(0, dur),
@@ -131,6 +131,15 @@ final class Library {
         if (s == null) return fallback;
         String t = s.trim();
         return t.isEmpty() || t.equals("<unknown>") ? fallback : t;
+    }
+
+    /** Format a filename-derived title without changing an independently tagged title. */
+    static String displayTitle(String title, String path) {
+        if (path == null || path.isEmpty()) return title;
+        String name = new File(path).getName();
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) name = name.substring(0, dot);
+        return title.equals(name) && name.indexOf('_') >= 0 ? name.replace('_', ' ').trim().replaceAll(" +", " ") : title;
     }
 
     private static String folderName(String path) {

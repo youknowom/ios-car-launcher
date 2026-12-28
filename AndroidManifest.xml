@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="fuellog.mileage.permission.READ_CAR" />
     <!-- For newer versions of Car Home and for Open Headunit, and only after a tap. Android asks again before it installs. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -17,9 +21,11 @@
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="geo" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" /></intent>
         <package android:name="fuellog.mileage" />
     </queries>
-    <application android:label="Car OS" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:theme="@style/Car" android:enableOnBackInvokedCallback="false">
+    <application android:label="Sarthi" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:theme="@style/Car" android:enableOnBackInvokedCallback="false">
         <activity android:name=".HomeActivity" android:exported="true" android:launchMode="singleTask" android:stateNotNeeded="true" android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale">
             <intent-filter>
@@ -35,11 +41,12 @@
         </activity>
         <!-- Follows speed and distance while a map or a video is in front. -->
         <service android:name=".DriveService" android:exported="false" android:foregroundServiceType="location" />
+        <service android:name=".SarthiService" android:exported="false" android:foregroundServiceType="microphone" />
         <receiver android:name=".Install$Answer" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
         </receiver>
         <!-- Android shows what is playing only to apps with notification access. No notification is ever read. -->
-        <service android:name=".MediaAccess" android:exported="true" android:label="Car OS music panel" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+        <service android:name=".MediaAccess" android:exported="true" android:label="Sarthi music panel" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>
     </application>

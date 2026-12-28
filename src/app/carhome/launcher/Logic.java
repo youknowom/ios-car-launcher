@@ -64,6 +64,9 @@ final class Logic {
 
     static int unitsFor(String country) { return country.equals("US") || country.equals("LR") ? US : country.equals("GB") ? UK : METRIC; }
     static double dist(double km) { return units == METRIC ? km : km / 1.609344; }
+    static boolean speedOver(double kmh, double limitKmh) {
+        return Double.isFinite(kmh) && Double.isFinite(limitKmh) && kmh >= 0 && limitKmh > 0 && kmh > limitKmh;
+    }
     static String distUnit() { return units == METRIC ? "km" : "mi"; }
     static String speedUnit() { return units == METRIC ? "km/h" : "mph"; }
     static String deg(double celsius) { return Math.round(units == US ? celsius * 9 / 5 + 32 : celsius) + "°"; }

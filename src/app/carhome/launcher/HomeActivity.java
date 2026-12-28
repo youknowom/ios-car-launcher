@@ -51,10 +51,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** The home screen. All positions are in the units of {@link Logic.Grid}, which fits them to any display. */
-public class HomeActivity extends Activity {
+public class HomeActivity extends Activity implements SarthiService.Host {
     private static final int LOCATION = 1, PICTURE = 2, SOUND = 3, HOME = 4;
-    private static final String NO_PAGE = "Press the home button and choose Car OS";
-    private static final int[] LIMITS = {0, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130};
+    private static final String NO_PAGE = "Press the home button and choose Sarthi";
+    private static final int[] LIMITS_KMH = {0, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130};
+    private static final int[] LIMITS_MPH = {0, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80};
     private static final int[] IDLE_OPTS = {1, 2, 5, 10, 0};
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -69,22 +70,31 @@ public class HomeActivity extends Activity {
     private float layoutScale = 1f;
     private CarClock gauge;
     private Pager pager;
+    private final View[] pages = new View[2];
+    private View pageIndicator, sheetBackdrop;
     private final View[] pageDots = new View[2];
     private TextView dockTime, dockDate;
     private TextView range, rangeText, song, songState, songEyebrow, aqi, aqiWord, wxTitle, wxText, muteText, muteText2;
-    private final TextView[] stat = new TextView[3], statText = new TextView[3], rowTitle = new TextView[2], rowText = new TextView[2];
-    private final ImageView[] rowIcon = new ImageView[2];
-    private ImageView prev, play, next, musicArt, wxIcon, muteIcon, muteIcon2, appsIcon;
+    private final TextView[] stat = new TextView[3], statText = new TextView[3];
+    private ImageView prev, play, next, musicArt, muteIcon, muteIcon2, appsIcon;
+    private WeatherGlyph wxIcon;
+    private final WeatherGlyph[] hourIcon = new WeatherGlyph[5];
+    private final TextView[] hourTime = new TextView[5], hourTemp = new TextView[5];
+    private final View[] hourDividers = new View[5];
+    private TextView wxEmptyHint;
+    private TextView wxLocation, wxDetails, wxHighLow, elapsed, remaining, parkingTime, parkingAction, parkingNote;
+    private View musicFill, appsGlow, musicGlow, musicHeader, parkingStart;
     private GradientDrawable musicBg, wxBg, aqiBarFill;
     private View aqiBar, muteTile2;
     private String lastArtKey = "";
     private int lastArtColor;
     private TextView appsText, autoText, autoValue, updateValue;
     private String autoName;
-    private int wxTop;
-    private View aqiStripe, wxPanel, weatherTile, muteTile;
+    private View weatherTile, muteTile;
     private FrameLayout sheet;
     private String sheetName;
+    private String settingPicker;
+    private int settingsScroll;
     /** The question whether Car Home may be the home screen. In front of everything else, and null when it is not asked. */
     private FrameLayout offer, clockOverlay, clockPlayer, demoBar;
     private TextView demoLabel;
@@ -99,6 +109,9 @@ public class HomeActivity extends Activity {
     private boolean fuelLog;
     private boolean visible, fetching, reading, muted, showHidden, entered;
     private long nextWeather, fuelRead, asked;
+    private static final int SARTHI_MIC = 20, SARTHI_CONTACTS = 21;
+    private String pendingSarthi = "";
+    private SarthiPill sarthiPill;
 
     // ---- Life ----
     @Override protected void onCreate(Bundle state) {
@@ -109,6 +122,7 @@ public class HomeActivity extends Activity {
         Logic.units = Store.prefs(this).getInt("units", Logic.METRIC);
         Logic.h24 = android.text.format.DateFormat.is24HourFormat(this);
         media = new Media(this, this::showMedia);
+        SarthiService.attach(this);
         fuel = Fuel.saved(this);
         fuelLog = Fuel.installed(this);
         weather = Weather.saved(this);
@@ -125,7 +139,7 @@ public class HomeActivity extends Activity {
         setContentView(frame);
         if (Store.prefs(this).getBoolean("muted", false)) volume(true); // The power went while muted.
         Store.prefs(this).edit().putBoolean("muted", false).apply();
-        Welcome.maybe(getApplicationContext());
+        if (!SarthiService.enabled(this)) Welcome.maybe(getApplicationContext());
     }
 
     /** Lays the screen out again if the room for it changed: first start, turned, or split screen. */
@@ -135,7 +149,8 @@ public class HomeActivity extends Activity {
         String open = sheetName;
         layoutScale = Math.min(w / 1280f, h / 629f);
         grid = new Logic.Grid(1280, 660);
-        grid.at[Logic.SHEET] = new int[] {14, 14, 898, 601};
+        // Keep sheets to the right of the persistent dock, with the same gutter as the widgets.
+        grid.at[Logic.SHEET] = new int[] {130, 14, 782, 601};
         build();
         root.setTag(w + "x" + h);
         if (!Store.prefs(this).getBoolean("set up", false)) openSettings();
@@ -153,6 +168,7 @@ public class HomeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         visible = true;
+        if (SarthiService.enabled(this) && SarthiService.permitted(this)) SarthiService.request(this, "refresh");
         Install.asked = 0; // The driver is back from it.
         Logic.h24 = android.text.format.DateFormat.is24HourFormat(this);
         DriveService.start(this);
@@ -190,6 +206,7 @@ public class HomeActivity extends Activity {
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); closeSheet(); }
 
     @Override protected void onDestroy() {
+        SarthiService.detach(this);
         if (muted) muted(false);
         getSystemService(AudioManager.class).abandonAudioFocus(focus);
         Auto.stop(this);
@@ -198,9 +215,23 @@ public class HomeActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        super.onRequestPermissionsResult(code, names, results);
+        if (code == SARTHI_MIC) {
+            String action = pendingSarthi; pendingSarthi = "";
+            if (SarthiService.permitted(this)) {
+                Store.prefs(this).edit().putBoolean("sarthi_enabled", true).apply();
+                SarthiService.request(this, action);
+            } else {
+                say("Microphone permission denied. Allow it in app settings to use Sarthi.");
+                Store.prefs(this).edit().putBoolean("sarthi_enabled", false).apply();
+            }
+            if ("Sarthi".equals(sheetName)) openSarthiSettings();
+            return;
+        }
+        if (code == SARTHI_CONTACTS) { if ("Sarthi".equals(sheetName)) openSarthiSettings(); return; }
         DriveService.start(this);
         // An answer this quick means Android showed nothing, because it was refused for good. Only the system's own page can allow it now.
-        if (SystemClock.elapsedRealtime() - asked < 500 && !located() && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+        if (SystemClock.elapsedRealtime() - asked < 500 && !locationAllowed() && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
             go(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", getPackageName(), null)));
         }
         nextWeather = 0;
@@ -208,10 +239,15 @@ public class HomeActivity extends Activity {
     }
 
     private boolean located() { return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED; }
+    private boolean locationAllowed() {
+        return located() || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
 
     @Override public void onBackPressed() {
         if (clockOverlay != null) closeClock(true);
         else if (offer != null) closeOffer();
+        else if (settingPicker != null && settingPicker.equals(sheetName)) returnToSettings();
+        else if ("Sarthi".equals(sheetName)) openSettings();
         else closeSheet();
     }
 
@@ -227,6 +263,7 @@ public class HomeActivity extends Activity {
             main.postDelayed(this, 1000 - SystemClock.elapsedRealtime() % 1000);
             if (root == null) return;
             showCar();
+            updateProgress();
             if (Install.percent >= 0 || Auto.NAME.equals(sheetName) || "Settings".equals(sheetName)) showAuto();
             long t = SystemClock.elapsedRealtime();
             if (t > nextWeather && !fetching) fetchWeather();
@@ -268,6 +305,7 @@ public class HomeActivity extends Activity {
     }
 
     private void fetchWeather() {
+        if (!locationAllowed()) { nextWeather = SystemClock.elapsedRealtime() + 10000; showWeather(); return; }
         double[] at = place();
         if (at == null) { nextWeather = SystemClock.elapsedRealtime() + 10000; showWeather(); return; }
         fetching = true;
@@ -285,6 +323,7 @@ public class HomeActivity extends Activity {
 
     /** Last known position, else the one saved before, else null. */
     private double[] place() {
+        if (!locationAllowed()) return null;
         Location best = null;
         try {
             LocationManager m = getSystemService(LocationManager.class);
@@ -298,16 +337,10 @@ public class HomeActivity extends Activity {
         return new double[] {Store.prefs(this).getFloat("lat", 0), Store.prefs(this).getFloat("lon", 0)};
     }
 
-    /** Light by day and dark by night. The button overrides that until the next sunrise or sunset. */
-    private boolean wantLight() {
-        boolean day = Store.prefs(this).getBoolean("day", false);
-        if (Store.clockSet(this)) {
-            int hour = java.time.LocalTime.now().getHour();
-            boolean now = Store.prefs(this).contains("lat") ? Logic.isDay(Store.now(), Store.prefs(this).getFloat("lat", 0), Store.prefs(this).getFloat("lon", 0)) : hour >= 7 && hour < 18;
-            if (now != day || !Store.prefs(this).contains("day")) Store.prefs(this).edit().putBoolean("day", now).remove("light").apply();
-            day = now;
-        }
-        return Store.prefs(this).getBoolean("light", day);
+    /** Keep the dark dashboard until the user explicitly chooses an appearance. */
+    private boolean dashboardLight() {
+        return Store.prefs(this).getBoolean("dashboard_theme_selected", false)
+                && Store.prefs(this).getBoolean("light", false);
     }
 
     // ---- Building blocks ----
@@ -357,6 +390,7 @@ public class HomeActivity extends Activity {
         return put(in, i, x, y, size, size);
     }
 
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // The listener returns false so the standard click handler remains in control.
     private FrameLayout button(ViewGroup in, String label, int x, int y, int w, int h, Runnable tap) {
         FrameLayout b = new FrameLayout(this);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(p.light ? 0x16000000 : 0x22FFFFFF), null, new ColorDrawable(Color.WHITE)));
@@ -394,7 +428,7 @@ public class HomeActivity extends Activity {
     private void rebuild() {
         String open = sheetName;
         Object size = root.getTag();
-        boolean themeFade = root != null && wantLight() != p.light;
+        boolean themeFade = root != null && dashboardLight() != p.light;
         build();
         root.setTag(size);
         if (themeFade && android.animation.ValueAnimator.areAnimatorsEnabled()) {
@@ -406,37 +440,50 @@ public class HomeActivity extends Activity {
     }
 
     private void build() {
-        p = new Palette(false);
+        p = new Palette(dashboardLight());
+        View decor = getWindow().getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        decor.setSystemUiVisibility(p.light ? flags | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                : flags & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         sheet = null;
         sheetName = null;
+        sheetBackdrop = null;
+        settingPicker = null;
         root = new FrameLayout(this);
         root.setTag("");
         root.setBackgroundColor(p.bg);
         frame.setBackgroundColor(p.bg);
 
         // Ambient CarPlay aurora wallpaper synced to the car widget's scene cycle.
-        auroraBg = new AuroraBg(this, false);
+        auroraBg = new AuroraBg(this, p.light);
         root.addView(auroraBg, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Slim left dock (no bottom dock): clock, Map, Music, Bluetooth, Clock (idle), All apps / Close.
-        FrameLayout dock = glassPanel(root, 14, 14, 102, 602, 24, p.glass);
-        dockTime = text(dock, "--:--", 4, 18, 96, 36, 26, figures, p.ink, Gravity.CENTER);
-        dockDate = text(dock, "", 4, 54, 96, 20, 12, medium, p.soft, Gravity.CENTER);
+        View dockShadow = put(root, new View(this), 12, 17, 106, 600);
+        dockShadow.setBackground(rounded(0x33000000, 28));
+        FrameLayout dock = glassPanel(root, 14, 14, 102, 602, 26, p.glass);
+        finishPanel(dock, new int[] {0xEE34415F, 0xEA202B47, 0xF019223A}, 26);
+        dockTime = text(dock, "--:--", 4, 18, 96, 36, 26, figures, Color.WHITE, Gravity.CENTER);
+        dockDate = text(dock, "", 4, 54, 96, 20, 12, medium, 0xFFD6DDF0, Gravity.CENTER);
 
-        dockSlot(dock, 92, "Map", R.drawable.ic_apple_maps, this::openMaps);
-        dockAppSlot(dock, 190, Apps.MUSIC, "Music", R.drawable.ic_apple_music);
-        dockAppSlot(dock, 288, Apps.BLUETOOTH, "Bluetooth", R.drawable.ic_bluetooth);
-        dockSlot(dock, 386, "Clock", R.drawable.ic_clock, this::openClock);
+        dockSlot(dock, 86, "Map", R.drawable.ic_apple_maps, this::openMaps);
+        dockAppSlot(dock, 168, Apps.MUSIC, "Music", R.drawable.ic_apple_music);
+        dockAppSlot(dock, 250, Apps.BLUETOOTH, "Bluetooth", R.drawable.ic_bluetooth);
+        dockSlot(dock, 332, "Clock", R.drawable.ic_clock, this::openClock);
+        dockSlot(dock, 414, "Sarthi", R.drawable.ic_sarthi_mic, () -> useSarthi("listen"));
         FrameLayout allBtn = button(dock, "All apps", 9, 508, 84, 84, () -> { if (sheet != null) closeSheet(); else openApps(); });
+        appsGlow = dockGlow(allBtn);
         appsIcon = icon(allBtn, R.drawable.ic_apps, 14, 8, 56, p.accent);
-        appsText = text(allBtn, "All apps", 0, 66, 84, 18, 12, medium, p.soft, Gravity.CENTER);
+        appsText = text(allBtn, "All apps", 0, 66, 84, 18, 14, medium, 0xFFD6DDF0, Gravity.CENTER);
 
         // Swipeable 2-page widget area.
         int pw = 1116, ph = 555;
         pager = put(root, new Pager(this, this::updateDots), 132, 14, pw, ph);
         FrameLayout page1 = new FrameLayout(this);
         FrameLayout page2 = new FrameLayout(this);
+        pages[0] = page1;
+        pages[1] = page2;
         pager.addView(page1);
         pager.addView(page2);
 
@@ -449,7 +496,7 @@ public class HomeActivity extends Activity {
         FrameLayout mapHit = button(nav, "Open " + mapsName, 0, 0, nw, nh - 102, this::openMaps);
         text(mapHit, "Map", 28, 22, nw - 130, 62, 50, figures, p.ink, Gravity.START);
         text(mapHit, "Open " + mapsName, 30, 84, nw - 140, 28, 20, medium, p.soft, Gravity.START);
-        icon(mapHit, R.drawable.ic_apple_maps, nw - 94, 24, 66, p.accent);
+        icon(mapHit, R.drawable.ic_widget_navigation, nw - 94, 24, 66, p.accent);
         autoText = null;
         if (Auto.on(this)) {
             FrameLayout autoChip = glassPanel(nav, 26, 126, 260, 56, 28, p.chip);
@@ -465,37 +512,50 @@ public class HomeActivity extends Activity {
         int mw = 471, mh = 295;
         FrameLayout music = put(page1, new FrameLayout(this), 645, 0, mw, mh);
         musicBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[] {p.light ? 0xFFE8EDFA : 0xFF3E2258, p.light ? 0xFFDDE7F8 : 0xFF1A1E36});
-        musicBg.setCornerRadius(px(28));
-        musicBg.setStroke(Math.max(1, Math.round(layoutScale)), p.stroke);
+                new int[] {0xFF502B86, 0xFF9D287D, 0xFFC33679, 0xFF49265E});
+        musicBg.setCornerRadius(px(26));
+        musicBg.setStroke(Math.max(1, Math.round(layoutScale)), 0x50FFFFFF);
         music.setBackground(musicBg);
         music.setClipToOutline(true);
 
-        FrameLayout now = button(music, "Open the music app", 0, 0, mw, 168, this::openPlayer);
+        FrameLayout now = button(music, "Open the music app", 0, 0, mw, 151,
+                () -> { if (media.allowed) openPlayer(); else allowSongs(); });
+        musicHeader = now;
+        FrameLayout artWrap = put(now, new FrameLayout(this), 26, 22, 112, 112);
+        artWrap.setClipChildren(false);
         musicArt = new ImageView(this);
         musicArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         setArtwork(musicArt, null, 18);
-        put(now, musicArt, 26, 26, 112, 112);
-        songEyebrow = text(now, "READY", 162, 34, mw - 186, 22, 13, bold, p.light ? p.soft : 0xBBFFFFFF, Gravity.START);
+        put(artWrap, musicArt, 0, 0, 112, 112);
+        songEyebrow = text(now, "NOW PLAYING", 160, 24, mw - 182, 24, 14, bold, 0xCCFFFFFF, Gravity.START);
         songEyebrow.setLetterSpacing(0.08f);
-        song = text(now, "", 162, 58, mw - 186, 40, 28, bold, p.ink, Gravity.START);
-        songState = text(now, "", 162, 102, mw - 186, 28, 18, medium, p.soft, Gravity.START);
+        song = text(now, "", 160, 52, mw - 182, 40, 28, bold, Color.WHITE, Gravity.START);
+        songState = text(now, "", 160, 95, mw - 182, 32, 19, medium, 0xDFFFFFFF, Gravity.START);
+        FrameLayout track = put(music, new FrameLayout(this), 26, 154, mw - 52, 7);
+        track.setBackground(rounded(0x44FFFFFF, 4));
+        musicFill = put(track, new View(this), 0, 0, 1, 7);
+        musicFill.setBackground(rounded(0xFFFFB5E5, 4));
+        elapsed = text(music, "0:00", 26, 163, 110, 23, 14, medium, 0xDDFFFFFF, Gravity.START);
+        remaining = text(music, "--:--", mw - 136, 163, 110, 23, 14, medium, 0xDDFFFFFF, Gravity.END);
 
-        FrameLayout prevBtn = button(music, "Previous song", 76, 178, 86, 86, () -> key(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
-        prev = icon(prevBtn, R.drawable.ic_prev, 13, 13, 60, p.ink);
-        FrameLayout playWrap = put(music, new FrameLayout(this), (mw - 94) / 2, 176, 94, 94);
+        FrameLayout prevBtn = button(music, "Previous song", 78, 200, 68, 68, () -> key(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        prevBtn.setBackground(rounded(0x33FFFFFF, 20));
+        prev = icon(prevBtn, R.drawable.ic_glyph_prev, 17, 17, 34, Color.WHITE);
+        FrameLayout playWrap = put(music, new FrameLayout(this), (mw - 86) / 2, 190, 86, 86);
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(p.light ? 0xFF14161F : 0xFFFFFFFF);
+        circle.setColor(0xFFFFFFFF);
         playWrap.setBackground(circle);
-        FrameLayout playBtn = button(playWrap, "Play or pause", 0, 0, 94, 94, () -> key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+        playWrap.setElevation(px(3));
+        FrameLayout playBtn = button(playWrap, "Play or pause", 0, 0, 86, 86, () -> key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
         play = new ImageView(this);
         play.setImageResource(R.drawable.ic_glyph_play);
-        play.setImageTintList(ColorStateList.valueOf(p.light ? 0xFFFFFFFF : 0xFF14161F));
+        play.setImageTintList(ColorStateList.valueOf(0xFF14161F));
         play.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        put(playBtn, play, 28, 26, 40, 42);
-        FrameLayout nextBtn = button(music, "Next song", mw - 162, 178, 86, 86, () -> key(KeyEvent.KEYCODE_MEDIA_NEXT));
-        next = icon(nextBtn, R.drawable.ic_next, 13, 13, 60, p.ink);
+        put(playBtn, play, 25, 23, 36, 40);
+        FrameLayout nextBtn = button(music, "Next song", mw - 146, 200, 68, 68, () -> key(KeyEvent.KEYCODE_MEDIA_NEXT));
+        nextBtn.setBackground(rounded(0x33FFFFFF, 20));
+        next = icon(nextBtn, R.drawable.ic_glyph_next, 17, 17, 34, Color.WHITE);
 
         // Car and clock follow the reference bounds.
         int cw = 784, ch = 246;
@@ -513,6 +573,8 @@ public class HomeActivity extends Activity {
             carTap.setOnLongClickListener(v -> { toggleDemoBar(); return true; });
         range = text(car, "", 363, 16, 404, 77, 68, figures, Color.WHITE, Gravity.CENTER);
         rangeText = text(car, "", 363, 97, 404, 32, 22, medium, 0xCCDFE4F5, Gravity.CENTER);
+        range.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        rangeText.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         for (int i = 0; i < 3; i++) {
             int x = 363 + i * 138;
             FrameLayout chip = glassPanel(car, x, 150, 128, 74, 17, 0x40FFFFFF);
@@ -528,88 +590,117 @@ public class HomeActivity extends Activity {
         muteText = text(m, "Mute", 16, 139, mutw - 32, 48, 34, bold, p.ink, Gravity.CENTER);
 
         // ================= PAGE 2 =================
-        // 1. Weather + AQI gradient widget (readable, category-colored AQI, zero truncation).
-        int wxh = 376, wxw = 556;
-        FrameLayout air = put(page2, new FrameLayout(this), 0, 0, wxw, wxh);
+        int wxw = 432, topH = 346;
+        FrameLayout air = put(page2, new FrameLayout(this), 0, 0, wxw, topH);
         wxBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[] {p.light ? 0xFF3E94FF : 0xFF1E56C5, p.light ? 0xFF1E6BE6 : 0xFF0E307A});
-        wxBg.setCornerRadius(px(28));
-        wxBg.setStroke(Math.max(1, Math.round(layoutScale)), p.stroke);
+                new int[] {0xFF103C8A, 0xFF1465B8, 0xFF45A9D7});
+        wxBg.setCornerRadius(px(26));
+        wxBg.setStroke(Math.max(1, px(1)), 0x55FFFFFF);
         air.setBackground(wxBg);
         air.setClipToOutline(true);
-        aqiStripe = put(air, new View(this), 0, 0, 0, 0); // kept non-null for compatibility
-        wxPanel = put(air, new View(this), 0, 0, 0, 0);
-
-        wxIcon = icon(air, R.drawable.ic_cloud, 34, 46, 86, Color.WHITE);
-        wxTop = 148;
-        wxTitle = text(air, "", 32, 152, 224, 76, 62, figures, Color.WHITE, Gravity.START);
-        wxText = text(air, "", 32, 236, 224, 74, 22, medium, 0xE6FFFFFF, Gravity.START);
-        wxText.setSingleLine(false);
-        wxText.setMaxLines(2);
-        wxText.setGravity(Gravity.TOP | Gravity.START);
-
-        View div = new View(this);
-        div.setBackgroundColor(0x38FFFFFF);
-        put(air, div, 278, 42, 2, wxh - 84);
-
-        icon(air, R.drawable.ic_aqi, 308, 48, 56, Color.WHITE);
-        text(air, "AQI", 376, 56, 150, 40, 26, bold, Color.WHITE, Gravity.START);
-        aqi = text(air, "--", 308, 152, 222, 76, 62, figures, Color.WHITE, Gravity.START);
-        aqiWord = text(air, "Not known", 308, 236, 222, 66, 21, medium, 0xE6FFFFFF, Gravity.START);
-        aqiWord.setSingleLine(false);
-        aqiWord.setMaxLines(2);
-        aqiWord.setGravity(Gravity.TOP | Gravity.START);
-
-        // Category-colored AQI bar.
-        FrameLayout barBg = put(air, new FrameLayout(this), 308, 316, 210, 12);
-        GradientDrawable barTrack = new GradientDrawable();
-        barTrack.setColor(0x40FFFFFF);
-        barTrack.setCornerRadius(px(6));
-        barBg.setBackground(barTrack);
-        aqiBar = put(barBg, new View(this), 0, 0, 210, 12);
-        aqiBarFill = new GradientDrawable();
-        aqiBarFill.setColor(0xFF34C759);
-        aqiBarFill.setCornerRadius(px(6));
+        text(air, "Weather", 24, 16, 230, 45, 34, bold, Color.WHITE, Gravity.START);
+        wxLocation = text(air, "", 24, 60, 260, 25, 17, medium, 0xDFFFFFFF, Gravity.START);
+        wxTitle = text(air, "", 24, 99, 220, 70, 60, figures, Color.WHITE, Gravity.START);
+        wxText = text(air, "", 26, 174, 245, 28, 18, medium, Color.WHITE, Gravity.START);
+        wxDetails = text(air, "", 26, 203, 245, 25, 15, medium, 0xDFFFFFFF, Gravity.START);
+        wxHighLow = text(air, "", 26, 227, 245, 24, 15, medium, 0xDFFFFFFF, Gravity.START);
+        wxEmptyHint = text(air, "", 26, 269, 380, 45, 20, bold, Color.WHITE, Gravity.START);
+        wxIcon = put(air, new WeatherGlyph(this), 282, 105, 116, 104);
+        FrameLayout badge = put(air, new FrameLayout(this), 322, 15, 94, 86);
+        badge.setBackground(rounded(0x33FFFFFF, 18));
+        text(badge, "AQI", 4, 3, 86, 20, 14, bold, Color.WHITE, Gravity.CENTER);
+        aqi = text(badge, "--", 4, 23, 86, 30, 25, figures, Color.WHITE, Gravity.CENTER);
+        aqiWord = text(badge, "", 3, 52, 88, 18, 12, medium, Color.WHITE, Gravity.CENTER);
+        FrameLayout barBg = put(badge, new FrameLayout(this), 12, 72, 70, 6);
+        barBg.setBackground(rounded(0x55FFFFFF, 3));
+        aqiBar = put(barBg, new View(this), 0, 0, 1, 6);
+        aqiBarFill = rounded(0xFF34C759, 3);
         aqiBar.setBackground(aqiBarFill);
-
-        weatherTile = button(air, "Weather", 0, 0, wxw, wxh, this::openWeather);
-
-        // 2. Parking timer & Fuel station cards (existing context rows 0 & 1).
-        for (int i = 0; i < 2; i++) {
-            int n = i;
-            FrameLayout rc = glassPanel(page2, 572, i * 196, 560, 180, 28, p.glass);
-            FrameLayout r = button(rc, "", 0, 0, 560, 180, () -> tapRow(n));
-            rowTitle[i] = text(r, "", 32, 46, 390, 48, 34, bold, p.ink, Gravity.START);
-            rowText[i] = text(r, "", 32, 98, 390, 34, 21, medium, p.soft, Gravity.START);
-            rowIcon[i] = icon(r, R.drawable.ic_pump, 452, 50, 76, p.accent);
+        for (int i = 0; i < 5; i++) {
+            int x = 12 + i * 82;
+            if (i > 0) {
+                View divider = put(air, new View(this), x, 263, 1, 66);
+                divider.setBackgroundColor(0x44FFFFFF);
+                hourDividers[i] = divider;
+            }
+            hourTime[i] = text(air, "", x + 1, 257, 80, 22, 14, medium, Color.WHITE, Gravity.CENTER);
+            hourIcon[i] = put(air, new WeatherGlyph(this), x + 24, 279, 34, 30);
+            hourTemp[i] = text(air, "", x + 1, 310, 80, 23, 16, bold, Color.WHITE, Gravity.CENTER);
         }
+        weatherTile = button(air, "Weather", 0, 0, wxw, topH, this::openWeather);
 
-        // 3. Remaining shortcuts card (Videos, Radio/Fuel log, Dark/Light, Settings, Mute quick pill).
-        FrameLayout sc = glassPanel(page2, 0, 392, pw, 190, 28, p.glass);
-        int sw = pw / 5;
-        pageAppShortcut(sc, 0, sw, Apps.VIDEOS, "Videos", R.drawable.ic_video);
-        pageAppShortcut(sc, 1, sw, Apps.THIRD, fuelLog ? "Fuel log" : "Radio", fuelLog ? R.drawable.ic_pump : R.drawable.ic_radio);
-        pageShortcut(sc, 2, sw, p.light ? "Dark" : "Light", p.light ? R.drawable.ic_moon : R.drawable.ic_sun, () -> {
-            Store.prefs(this).edit().putBoolean("light", !p.light).apply();
-            rebuild();
-        });
-        pageShortcut(sc, 3, sw, "Settings", R.drawable.ic_settings, () -> { Install.newest = false; openSettings(); });
-        muteTile2 = button(sc, "Mute", 4 * sw, 0, sw, 190, this::mute);
-        GradientDrawable m2bg = new GradientDrawable();
-        m2bg.setColor(Color.TRANSPARENT);
-        m2bg.setCornerRadius(px(28));
-        muteTile2.setBackground(m2bg);
-        muteIcon2 = icon((ViewGroup) muteTile2, R.drawable.ic_sound, (sw - 68) / 2, 40, 68, p.ink);
-        muteText2 = text((ViewGroup) muteTile2, "Mute", 8, 120, sw - 16, 36, 22, bold, p.ink, Gravity.CENTER);
+        FrameLayout parking = glassPanel(page2, 446, 0, 328, topH, 26, p.glass);
+        finishDarkPanel(parking);
+        icon(parking, R.drawable.ic_dash_park, 20, 20, 52, p.accent);
+        text(parking, "Parking", 82, 18, 226, 35, 28, bold, p.ink, Gravity.START);
+        text(parking, "Timer", 82, 53, 220, 25, 17, medium, p.soft, Gravity.START);
+        parkingTime = text(parking, "00:00:00", 12, 99, 304, 66, 48, figures, p.ink, Gravity.CENTER);
+        parkingNote = text(parking, "Elapsed time", 12, 167, 304, 29, 18, medium, p.soft, Gravity.CENTER);
+        FrameLayout start = button(parking, "Start parking timer", 18, 264, 139, 62, this::toggleParking);
+        parkingStart = start;
+        parkingTime.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        start.setBackground(rounded(0xFF0786F9, 31));
+        parkingAction = text(start, "Start", 4, 0, 131, 62, 20, bold, Color.WHITE, Gravity.CENTER);
+        FrameLayout reset = button(parking, "Reset parking timer", 169, 264, 141, 62, this::resetParking);
+        GradientDrawable outline = rounded(0x11FFFFFF, 31);
+        outline.setStroke(Math.max(1, px(1)), 0x55FFFFFF);
+        reset.setBackground(outline);
+        text(reset, "Reset", 4, 0, 133, 62, 20, bold, p.ink, Gravity.CENTER);
+
+        FrameLayout fuelCard = glassPanel(page2, 788, 0, 328, topH, 26, p.glass);
+        finishDarkPanel(fuelCard);
+        icon(fuelCard, R.drawable.ic_dash_fuel, 20, 20, 52, p.accent);
+        text(fuelCard, "Fuel", 82, 18, 222, 35, 28, bold, p.ink, Gravity.START);
+        text(fuelCard, "Nearest station", 82, 53, 220, 25, 17, medium, p.soft, Gravity.START);
+        text(fuelCard, "No station selected", 20, 111, 288, 35, 23, bold, p.ink, Gravity.START);
+        text(fuelCard, "Find stations in Maps", 20, 149, 288, 28, 17, medium, p.soft, Gravity.START);
+        View fuelLine = put(fuelCard, new View(this), 20, 200, 288, 1);
+        fuelLine.setBackgroundColor(0x33FFFFFF);
+        if (fuelLog) {
+            FrameLayout log = button(fuelCard, "Open Fuel log", 18, 211, 290, 40, () -> openFuel("dashboard"));
+            text(log, "Fuel log", 2, 0, 286, 40, 17, medium, p.soft, Gravity.START);
+        }
+        FrameLayout navigate = button(fuelCard, "Navigate to fuel stations", 18, 264, 292, 62, () -> nearby("fuel station"));
+        navigate.setBackground(rounded(0xFF0786F9, 31));
+        text(navigate, "Navigate", 4, 0, 284, 62, 21, bold, Color.WHITE, Gravity.CENTER);
+
+        int sw = 268;
+        String[] names = {"Radio", p.light ? "Dark" : "Light", "Settings", "Mute"};
+        int[] icons = {R.drawable.ic_dash_radio, p.light ? R.drawable.ic_dash_dark : R.drawable.ic_dash_light,
+                R.drawable.ic_dash_settings, R.drawable.ic_dash_mute};
+        for (int i = 0; i < 4; i++) {
+            FrameLayout card = glassPanel(page2, i * (sw + 14), 360, sw, 195, 26, p.glass);
+            finishDarkPanel(card);
+            final int action = i;
+            Runnable tap = () -> {
+                if (action == 0) openRadioShortcut();
+                else if (action == 1) {
+                    Store.prefs(this).edit().putBoolean("dashboard_theme_selected", true)
+                            .putBoolean("light", !p.light).apply();
+                    rebuild();
+                    pager.goTo(1, false);
+                } else if (action == 2) { Install.newest = false; openSettings(); }
+                else mute();
+            };
+            FrameLayout b = button(card, names[i], 0, 0, sw, 195, tap);
+            ImageView image = icon(b, icons[i], (sw - 80) / 2, 26, 80, p.accent);
+            TextView label = text(b, names[i], 8, 119, sw - 16, 42, 24, bold, p.ink, Gravity.CENTER);
+            if (i == 0) b.setOnLongClickListener(v -> { chooseButton(Apps.THIRD, "Radio"); return true; });
+            if (i == 3) { muteTile2 = card; muteIcon2 = image; muteText2 = label; }
+        }
 
         // Centered tappable page indicator dots (â— â—‹).
         FrameLayout dotWrap = button(root, "Switch page", 132 + (pw - 140) / 2, 573, 140, 48,
                 () -> pager.goTo(pager.page() == 0 ? 1 : 0, true));
+        pageIndicator = dotWrap;
         pageDots[0] = new View(this);
         pageDots[1] = new View(this);
         put(dotWrap, pageDots[0], 34, 19, 32, 10);
         put(dotWrap, pageDots[1], 74, 19, 12, 10);
         updateDots(pager.page());
+        sarthiPill = put(root, new SarthiPill(this, layoutScale), 305, 520, 670, 108);
+        sarthiPill.setContentDescription("Dismiss Sarthi");
+        sarthiPill.setOnClickListener(v -> SarthiService.request(this, "cancel"));
 
         frame.removeAllViews();
         frame.addView(root, new FrameLayout.LayoutParams(px(1280), px(629), Gravity.CENTER));
@@ -634,6 +725,38 @@ public class HomeActivity extends Activity {
         showAuto();
     }
 
+    private GradientDrawable rounded(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(px(radius));
+        return d;
+    }
+
+    private void finishPanel(FrameLayout panel, int[] colors, int radius) {
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors);
+        d.setCornerRadius(px(radius));
+        d.setStroke(Math.max(1, px(1)), 0x44FFFFFF);
+        panel.setBackground(d);
+        panel.setClipToOutline(true);
+    }
+
+    private void finishDarkPanel(FrameLayout panel) {
+        finishPanel(panel, p.light
+                ? new int[] {0xFFF8FAFF, 0xFFE6ECF8}
+                : new int[] {0xFF26324F, 0xFF1D2843, 0xFF19233C}, 26);
+    }
+
+    private View dockGlow(ViewGroup in) {
+        View glow = put(in, new View(this), 5, 0, 74, 70);
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x665AAEFF, 0x005AAEFF});
+        d.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        d.setGradientRadius(px(37));
+        glow.setBackground(d);
+        glow.setAlpha(0.35f);
+        return glow;
+    }
+
     private FrameLayout glassPanel(ViewGroup in, int x, int y, int w, int h, int radius, int color) {
         FrameLayout f = new FrameLayout(this);
         GradientDrawable g = new GradientDrawable();
@@ -647,8 +770,9 @@ public class HomeActivity extends Activity {
 
     private void dockSlot(ViewGroup in, int y, String name, int iconRes, Runnable tap) {
         FrameLayout b = button(in, name, 10, y, 84, 84, tap);
+        dockGlow(b);
         icon(b, iconRes, 14, 8, 56, p.accent);
-        text(b, name, 0, 66, 84, 18, 12, medium, p.soft, Gravity.CENTER);
+        text(b, name, 0, 66, 84, 18, 14, medium, 0xFFD6DDF0, Gravity.CENTER);
     }
 
     private void dockAppSlot(ViewGroup in, int y, int slot, String name, int iconRes) {
@@ -662,9 +786,11 @@ public class HomeActivity extends Activity {
             } catch (PackageManager.NameNotFoundException ignored) {}
         }
         FrameLayout b = button(in, label, 10, y, 84, 84, () -> openButton(slot, name));
+        View glow = dockGlow(b);
+        if (slot == Apps.MUSIC) musicGlow = glow;
         ImageView i = icon(b, iconRes, 14, 8, 56, p.accent);
         if (own != null) { i.setImageTintList(null); i.setImageBitmap(squircleIcon(own, px(56))); }
-        text(b, label, 0, 66, 84, 18, 12, medium, p.soft, Gravity.CENTER);
+        text(b, label, 0, 66, 84, 18, 14, medium, 0xFFD6DDF0, Gravity.CENTER);
         b.setOnLongClickListener(v -> { chooseButton(slot, name); return true; });
     }
 
@@ -729,7 +855,10 @@ public class HomeActivity extends Activity {
     }
 
     private void updateDots(int current) {
+        if (pageIndicator != null) pageIndicator.setContentDescription("Page " + (current + 1) + " of 2. Switch page");
         for (int i = 0; i < 2; i++) {
+            if (pages[i] != null) pages[i].setImportantForAccessibility(i == current
+                    ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             boolean on = i == current;
             GradientDrawable d = new GradientDrawable();
             d.setCornerRadius(px(5));
@@ -778,6 +907,12 @@ public class HomeActivity extends Activity {
         ((View) i.getParent()).setOnLongClickListener(v -> { chooseButton(slot, name); return true; });
     }
 
+    private void openRadioShortcut() {
+        String id = Apps.button(this, Apps.THIRD);
+        if (id == null || Apps.pkg(id).equals(Apps.FUEL)) chooseButton(Apps.THIRD, "Radio");
+        else openButton(Apps.THIRD, "Radio");
+    }
+
     private void openButton(int slot, String name) {
         String id = Apps.button(this, slot);
         if (id != null && Apps.pkg(id).equals(Apps.FUEL)) { openFuel(null); return; }
@@ -797,6 +932,13 @@ public class HomeActivity extends Activity {
     // ---- What it shows ----
     private static String figure(double v, int decimals) { return String.format(Locale.ROOT, "%." + decimals + "f", v); }
 
+    private double speedLimitKmh() {
+        android.content.SharedPreferences prefs = Store.prefs(this);
+        if (prefs.contains("limit_kmh")) return prefs.getFloat("limit_kmh", 0);
+        int old = prefs.getInt("limit", 0);
+        return Logic.units == Logic.METRIC ? old : old * 1.609344;
+    }
+
     private void showCar() {
         if (root == null || range == null) return;
         Logic.Trip t = DriveService.trip;
@@ -808,9 +950,14 @@ public class HomeActivity extends Activity {
             if (clockOk) gauge.updateTimeScene(nowDt);
         }
         String time = clockOk ? nowDt.format(java.time.format.DateTimeFormatter.ofPattern(Logic.h24 ? "HH:mm" : "h:mm", Locale.ROOT)) : "--:--";
-        set(range, time);
-        set(rangeText, clockOk ? nowDt.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH))
-            + (drive && DriveService.kmh >= 0 ? "  ·  " + Math.round(Logic.dist(DriveService.kmh)) + " " + Logic.speedUnit() : "") : "Waiting for the time");
+        boolean speedVisible = drive && DriveService.kmh >= 0;
+        double limitKmh = speedLimitKmh();
+        boolean over = speedVisible && Logic.speedOver(DriveService.kmh, limitKmh);
+        set(range, drive ? (speedVisible ? Math.round(Logic.dist(DriveService.kmh)) : "--") + " " + Logic.speedUnit() : time);
+        range.setTextColor(over ? 0xFFFF625C : Color.WHITE);
+        set(rangeText, over ? "Speed warning" : drive && !speedVisible ? "GPS unavailable" : speedVisible ? time : clockOk
+                ? nowDt.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)) : "Waiting for the time");
+        rangeText.setTextColor(over ? 0xFFFFA39F : 0xCCDFE4F5);
         if (dockTime != null) {
             set(dockTime, time);
             set(dockDate, clockOk ? nowDt.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)) : "");
@@ -822,32 +969,35 @@ public class HomeActivity extends Activity {
               Math.round(Logic.dist(log.total)) + " " + Logic.distUnit(), "since installed");
 
         long timer = Store.prefs(this).getLong("parked", 0);
-        if (drive && timer != 0) { Store.prefs(this).edit().remove("parked").apply(); timer = 0; }
-        if (drive) {
-            row(0, "Fuel station", "Nearest on the map", R.drawable.ic_pump, false);
-            row(1, "Parking", "Nearest on the map", R.drawable.ic_park, false);
-            return;
+        long parkedElapsed = Store.prefs(this).getLong("parked_elapsed", 0);
+        if (drive && (timer != 0 || parkedElapsed != 0)) {
+            Store.prefs(this).edit().remove("parked").remove("parked_elapsed").apply();
+            timer = parkedElapsed = 0;
         }
-        if (timer != 0) {
-            long gone = Store.now() - timer;
-            row(0, gone < 0 ? "Parked" : "Parked " + Logic.timer(gone), "Tap to stop", R.drawable.ic_clock, false);
-        } else if (t.mode == Logic.Trip.PARKED || !fuelLog) {
-            row(0, "Parking timer", "Tap to start", R.drawable.ic_clock, false);
-        } else {
-            long zone = TimeZone.getDefault().getOffset(Store.now());
-            String ago = fuel.has("last_fill") && Store.clockSet(this) ? Logic.ago(Store.now() + zone, fuel.time("last_fill") + zone) : "";
-            row(0, "Log fuel", ago.isEmpty() ? "Add a refuel" : "Last filled " + ago, R.drawable.ic_pump, false);
+        if (parkingTime != null) {
+            long seconds = (parkedElapsed + (timer == 0 ? 0 : Math.max(0, Store.now() - timer))) / 1000;
+            set(parkingTime, String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60));
+            set(parkingAction, timer != 0 ? "Pause" : parkedElapsed > 0 ? "Resume" : "Start");
+            set(parkingNote, drive ? "Unavailable while driving" : timer != 0 ? "Parking in progress" : parkedElapsed > 0 ? "Paused" : "Elapsed time");
+            parkingStart.setContentDescription(timer != 0 ? "Pause parking timer" : parkedElapsed > 0 ? "Resume parking timer" : "Start parking timer");
+            parkingStart.setEnabled(!drive);
+            parkingStart.setAlpha(drive ? .5f : 1f);
         }
-        String service = fuel.text("service_status"), paper = fuel.text("doc_status");
-        if (!fuelLog) {
-            row(1, "Fuel station", "Nearest on the map", R.drawable.ic_pump, false);
-        } else if (!paper.isEmpty() && (!paper.equals("OK") || service.isEmpty() || service.equals("OK"))) {
-            row(1, fuel.text("doc_title"), Logic.expiry((long) fuel.num("doc_days_left")), R.drawable.ic_paper, !paper.equals("OK"));
-        } else if (!service.isEmpty()) {
-            row(1, fuel.text("service_title"), service.equals("OVERDUE") ? "Overdue" : service.equals("DUE_SOON") ? "Due soon" : "Not due yet", R.drawable.ic_car, !service.equals("OK"));
-        } else {
-            row(1, "Papers and service", "Add the dates in Fuel log", R.drawable.ic_paper, false);
-        }
+    }
+
+    private void toggleParking() {
+        if (DriveService.trip.mode == Logic.Trip.DRIVE) { say("Parking timer is unavailable while driving"); return; }
+        long started = Store.prefs(this).getLong("parked", 0);
+        if (started != 0) {
+            long elapsed = Store.prefs(this).getLong("parked_elapsed", 0) + Math.max(0, Store.now() - started);
+            Store.prefs(this).edit().remove("parked").putLong("parked_elapsed", elapsed).apply();
+        } else Store.prefs(this).edit().putLong("parked", Store.now()).apply();
+        showCar();
+    }
+
+    private void resetParking() {
+        Store.prefs(this).edit().remove("parked").remove("parked_elapsed").apply();
+        showCar();
     }
 
     private void stats(String... s) {
@@ -860,82 +1010,70 @@ public class HomeActivity extends Activity {
         }
     }
 
-    private void row(int n, String title, String sub, int icon, boolean warn) {
-        if (!TextUtils.equals(rowTitle[n].getText(), title)) {
-            rowTitle[n].setText(title);
-            rowIcon[n].setImageResource(icon);
-            ((View) rowTitle[n].getParent()).setContentDescription(title + ", " + sub);
-        }
-        set(rowText[n], sub);
-        rowText[n].setTextColor(warn ? p.warn : p.soft);
-    }
-
-    private void tapRow(int n) {
-        boolean drive = DriveService.trip.mode == Logic.Trip.DRIVE;
-        if (drive || n == 1 && !fuelLog) { nearby(drive && n == 1 ? "parking" : "fuel station"); return; }
-        if (n == 1) { openFuel("reminders"); return; }
-        if (Store.prefs(this).getLong("parked", 0) != 0) Store.prefs(this).edit().remove("parked").apply();
-        else if (DriveService.trip.mode == Logic.Trip.PARKED || !fuelLog) Store.prefs(this).edit().putLong("parked", Store.now()).apply();
-        else { openFuel("refuel"); return; }
-        showCar();
-    }
-
     private int drawable(String icon) { return getResources().getIdentifier("ic_" + icon, "drawable", getPackageName()); }
 
     private void showWeather() {
-        if (root == null) return;
-        Weather w = weather;
+        if (root == null || wxTitle == null) return;
+        Weather w = locationAllowed() ? weather : null;
         long age = w == null ? Long.MAX_VALUE : Math.max(0, Store.now() - w.at);
         if (w == null || age > 2 * 3600000L || !Store.clockSet(this)) w = null;
-        boolean known = w != null && w.aqi > 0, alert = w != null && w.sky.alert != null && age < 3600000L, old = w != null && age > 30 * 60000L;
+        boolean known = w != null && w.aqi > 0;
         int band = known ? Logic.band(w.aqi, w.india ? Logic.AQI_TOP : Logic.US_TOP) : 0;
-        String word = known ? (w.india ? Logic.AQI_WORD : Logic.US_WORD)[band] : "Not known";
+        String word = known ? (w.india ? Logic.AQI_WORD : Logic.US_WORD)[band] : "Unknown";
         word = word.substring(0, 1).toUpperCase(Locale.ROOT) + word.substring(1);
-
-        int[] bgColors = alert
-                ? new int[] {0xFFFF9F0A, 0xFFC75E00}
-                : p.light
-                ? new int[] {0xFF3E94FF, 0xFF1A5FD9}
-                : new int[] {0xFF1E56C5, 0xFF0C2A6E};
-        wxBg.setColors(bgColors);
-
         set(aqi, known ? String.valueOf(w.aqi) : "--");
         set(aqiWord, word);
-        int barColor = known ? Logic.AQI_COLOUR[band] : 0x80FFFFFF;
-        aqiBarFill.setColor(barColor);
-        int fillW = known ? Math.max(24, Math.min(210, Math.round(210f * (band + 1) / 6f))) : 36;
-        aqiBar.getLayoutParams().width = px(fillW);
-        aqiBar.requestLayout();
-
-        boolean small = w == null || alert;
-        wxTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(small ? 36 : 62));
-        wxTitle.setText(w == null ? "Weather" : alert ? w.sky.alert : Logic.deg(w.temp));
-        wxText.setText(w == null ? (fetching ? "Loading..." : !located() && !Store.prefs(this).contains("lat") ? "Needs location" : "Offline") : old && !alert ? age / 60000 + " min ago" : w.sky.alert != null && !alert ? "" : w.sky.text);
-        wxIcon.setImageResource(drawable(w == null ? "offline" : w.sky.icon));
-        weatherTile.setContentDescription((known ? "Air quality " + w.aqi + ", " + word : "Air quality not known") + ". " + wxTitle.getText() + ", " + wxText.getText());
+        aqiBarFill.setColor(known ? Logic.AQI_COLOUR[band] : 0x55FFFFFF);
+        int fillW = known ? Math.max(8, Math.min(70, Math.round(70f * (band + 1) / 6f))) : 1;
+        if (aqiBar.getLayoutParams().width != px(fillW)) {
+            aqiBar.getLayoutParams().width = px(fillW);
+            aqiBar.requestLayout();
+        }
+        set(wxLocation, w != null ? "Current location" : !locationAllowed() ? "Location permission off"
+                : fetching ? "Loading location..." : !Store.prefs(this).contains("lat") ? "Location unavailable" : "Weather unavailable");
+        set(wxTitle, w == null ? "--\u00b0" : Logic.deg(w.temp));
+        set(wxText, w == null ? "No weather data" : age > 30 * 60000L ? (age / 60000) + " min ago" : w.sky.text);
+        set(wxDetails, w != null && Double.isFinite(w.feels) ? "Feels like " + Logic.deg(w.feels) : "");
+        set(wxHighLow, w != null && Double.isFinite(w.high) && Double.isFinite(w.low)
+                ? "H: " + Logic.deg(w.high) + "   L: " + Logic.deg(w.low) : "");
+        wxIcon.setCondition(w == null ? "offline" : w.sky.icon);
+        wxEmptyHint.setVisibility(w == null ? View.VISIBLE : View.GONE);
+        if (w == null) set(wxEmptyHint, !locationAllowed() ? "Tap to allow location" : "Tap to retry");
+        for (int i = 0; i < 5; i++) {
+            boolean available = w != null && (i == 0 || i - 1 < w.hours.length);
+            int visibility = available ? View.VISIBLE : View.INVISIBLE;
+            hourTime[i].setVisibility(visibility);
+            hourTemp[i].setVisibility(visibility);
+            hourIcon[i].setVisibility(visibility);
+            if (hourDividers[i] != null) hourDividers[i].setVisibility(visibility);
+            set(hourTime[i], !available ? "-" : i == 0 ? "Now" : w.hours[i - 1][0]);
+            set(hourTemp[i], !available ? "-" : i == 0 ? Logic.deg(w.temp) : w.hours[i - 1][2]);
+            hourIcon[i].setCondition(!available ? "offline" : i == 0 ? w.sky.icon : w.hours[i - 1][1]);
+        }
+        weatherTile.setContentDescription("Weather. " + wxLocation.getText() + ", " + wxTitle.getText() + ". AQI " + word);
     }
 
     private void showMedia() {
         if (root == null) return;
         MediaController m = media.allowed ? media.current() : null;
-        boolean on = m != null ? Media.playing(m) : !media.allowed && getSystemService(AudioManager.class).isMusicActive();
+        boolean on = m != null ? Media.playing(m) : getSystemService(AudioManager.class).isMusicActive();
         String key = "";
         if (!media.allowed) {
-            set(songEyebrow, "READY");
-            set(song, "Nothing playing");
-            set(songState, "Tap play for Music");
+            set(songEyebrow, "NOW PLAYING");
+            set(song, "Song details off");
+            set(songState, "Tap to allow access");
             setArtwork(musicArt, null, 18);
         } else if (m == null) {
-            set(songEyebrow, "READY");
+            set(songEyebrow, "NOW PLAYING");
             set(song, "Nothing playing");
-            set(songState, media.lastApp().isEmpty() ? "Tap play for Music" : "Tap play for " + Apps.name(this, media.lastApp()));
+            set(songState, media.lastApp().isEmpty() ? "Music" : Apps.name(this, media.lastApp()));
             setArtwork(musicArt, null, 18);
         } else {
             String title = Media.title(m), artist = Media.artist(m), app = Apps.name(this, m.getPackageName());
             key = m.getPackageName() + ":" + (title == null ? "" : title);
             set(songEyebrow, muted ? "MUTED" : on ? "NOW PLAYING" : "PAUSED");
             set(song, title == null ? app : title);
-            set(songState, (artist != null && !artist.isEmpty() ? artist + " \u2022 " : "") + app);
+            set(songState, artist == null || artist.isEmpty() ? app : artist);
             Bitmap art = Media.art(m);
             setArtwork(musicArt, art, 18);
             if (!key.equals(lastArtKey)) {
@@ -943,15 +1081,61 @@ public class HomeActivity extends Activity {
                 lastArtColor = art != null ? sampleColor(art, p.light ? 0xFF3A7BD5 : 0xFF5A2E82) : (p.light ? 0xFF3A7BD5 : 0xFF5A2E82);
             }
         }
-        int topCol = key.isEmpty() ? (p.light ? 0xFFE8EDFA : 0xFF3C225A) : blend(lastArtColor, p.light ? 0xFFFFFFFF : 0xFF000000, p.light ? 0.55f : 0.20f);
-        int botCol = key.isEmpty() ? (p.light ? 0xFFDDE7F8 : 0xFF191D36) : blend(lastArtColor, p.light ? 0xFFEAF0FA : 0xFF111322, p.light ? 0.72f : 0.68f);
-        musicBg.setColors(new int[] {topCol, botCol});
+        if (key.isEmpty()) {
+            musicBg.setColors(new int[] {0xFF502B86, 0xFF9D287D, 0xFFC33679, 0xFF49265E});
+        } else {
+            musicBg.setColors(new int[] {
+                blend(lastArtColor, 0xFF26143F, .45f),
+                blend(lastArtColor, 0xFFBA347E, .35f),
+                blend(lastArtColor, 0xFF242044, .40f),
+                blend(lastArtColor, 0xFF1B1832, .72f)});
+        }
+        updateProgress();
+        musicHeader.setContentDescription(media.allowed ? "Music. " + song.getText() + ". " + songState.getText() + ". Open player"
+                : "Song details off. Open notification access settings");
+        if (musicGlow != null) musicGlow.setAlpha(on && !muted ? 1f : .35f);
         play.setImageResource(on && !muted ? R.drawable.ic_glyph_pause : R.drawable.ic_glyph_play);
-        prev.setAlpha(!media.allowed || Media.can(m, PlaybackState.ACTION_SKIP_TO_PREVIOUS) ? 1f : 0.35f);
-        next.setAlpha(!media.allowed || Media.can(m, PlaybackState.ACTION_SKIP_TO_NEXT) ? 1f : 0.35f);
+        ((View) play.getParent().getParent()).setContentDescription(on && !muted ? "Pause" : "Play");
+        boolean canPrev = m == null ? !media.allowed || on : Media.can(m, PlaybackState.ACTION_SKIP_TO_PREVIOUS);
+        boolean canNext = m == null ? !media.allowed || on : Media.can(m, PlaybackState.ACTION_SKIP_TO_NEXT);
+        prev.setAlpha(canPrev ? 1f : 0.35f);
+        next.setAlpha(canNext ? 1f : 0.35f);
+        ((View) prev.getParent()).setEnabled(canPrev);
+        ((View) next.getParent()).setEnabled(canNext);
+    }
+
+    private static String mediaTime(long ms) {
+        long seconds = Math.max(0, ms / 1000);
+        return seconds >= 3600 ? String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+                : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+    }
+
+    private void updateProgress() {
+        if (musicFill == null || elapsed == null || remaining == null) return;
+        MediaController m = media != null && media.allowed ? media.current() : null;
+        long duration = m == null || m.getMetadata() == null ? 0 :
+                m.getMetadata().getLong(android.media.MediaMetadata.METADATA_KEY_DURATION);
+        PlaybackState state = m == null ? null : m.getPlaybackState();
+        long position = state == null ? 0 : Math.max(0, state.getPosition());
+        if (state != null && state.getState() == PlaybackState.STATE_PLAYING && state.getLastPositionUpdateTime() > 0)
+            position += (long) (Math.max(0, SystemClock.elapsedRealtime() - state.getLastPositionUpdateTime()) * state.getPlaybackSpeed());
+        if (duration > 0) position = Math.min(position, duration);
+        set(elapsed, mediaTime(position));
+        set(remaining, duration > 0 ? "-" + mediaTime(duration - position) : "--:--");
+        int width = duration > 0 ? Math.max(1, Math.round(px(419) * (float) position / duration)) : 1;
+        if (musicFill.getLayoutParams().width != width) {
+            musicFill.getLayoutParams().width = width;
+            musicFill.requestLayout();
+        }
     }
 
     private void setArtwork(ImageView view, Bitmap art, int radius) {
+        if (view == musicArt && view.getParent() instanceof FrameLayout) {
+            FrameLayout wrap = (FrameLayout) view.getParent();
+            wrap.setBackground(art == null ? null : rounded(0xFF522B65, radius));
+            wrap.setClipToOutline(art != null);
+            wrap.setElevation(art == null ? 0 : px(4));
+        }
         if (art == null) {
             view.setClipToOutline(false);
             view.setBackground(null);
@@ -1002,10 +1186,11 @@ public class HomeActivity extends Activity {
         ((View) muteText.getParent()).setContentDescription(muted ? "Unmute" : "Mute");
         muteIcon.setImageResource(muted ? R.drawable.ic_muted : R.drawable.ic_sound);
         if (muteTile2 != null) {
-            ((GradientDrawable) muteTile2.getBackground()).setColor(muted ? p.alert : Color.TRANSPARENT);
+            if (muted) muteTile2.setBackground(rounded(p.alert, 26));
+            else finishDarkPanel((FrameLayout) muteTile2);
             muteText2.setTextColor(ink);
             set(muteText2, muted ? "Unmute" : "Mute");
-            muteIcon2.setImageResource(muted ? R.drawable.ic_muted : R.drawable.ic_sound);
+            muteIcon2.setImageResource(muted ? R.drawable.ic_muted : R.drawable.ic_dash_mute);
         }
     }
 
@@ -1169,6 +1354,9 @@ public class HomeActivity extends Activity {
     private void choosePlace(String name) {
         FrameLayout s = openSheet("Where is " + name.toLowerCase(Locale.ROOT) + "?");
         choice(s, 98, "The car is there now", "Save this place", R.drawable.ic_pin, () -> {
+            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                say("Allow location in Settings first"); return;
+            }
             Location l = null;
             try { l = getSystemService(LocationManager.class).getLastKnownLocation(LocationManager.GPS_PROVIDER); } catch (RuntimeException e) { /* Handled below. */ }
             if (l == null || SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos() > 60_000_000_000L) say(located() ? "No GPS signal here. Try again outside" : "Allow location in Settings first");
@@ -1196,12 +1384,26 @@ public class HomeActivity extends Activity {
     private FrameLayout openSheet(String name) {
         boolean again = name.equals(sheetName);
         if (sheet != null) { root.removeView(sheet); sheet = null; }
+        if (sheetBackdrop == null) {
+            // Dismiss on the uncovered dashboard area without activating a widget underneath.
+            sheetBackdrop = put(root, new View(this), 130, 14, 1116, 601);
+            sheetBackdrop.setOnClickListener(v -> {
+                if (settingPicker != null && settingPicker.equals(sheetName)) returnToSettings();
+                else closeSheet();
+            });
+            sheetBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        pager.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if (pageIndicator != null) pageIndicator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         sheetName = name;
         int w = grid.at[Logic.SHEET][2];
         sheet = panel(Logic.SHEET);
         sheet.setClickable(true);
-        text(sheet, name, 32, 12, name.equals("All apps") ? 290 : w - 150, 72, 52, figures, p.ink, Gravity.START);
-        icon(button(sheet, "Close", w - 100, 0, 100, 96, this::closeSheet), R.drawable.ic_close, 29, 27, 42, p.accent);
+        text(sheet, name, 32, 12, name.equals("All apps") ? w - 590 : w - 150, 72, 52, figures, p.ink, Gravity.START);
+        icon(button(sheet, "Close", w - 100, 0, 100, 96, () -> {
+            if (name.equals(settingPicker)) returnToSettings(); else closeSheet();
+        }), R.drawable.ic_close, 29, 27, 42, p.accent);
+        if (android.os.Build.VERSION.SDK_INT >= 28) sheet.setAccessibilityPaneTitle(name);
         line(sheet, w - 102, 0, 2, 96);
         line(sheet, 0, 96, w, 2);
         if (!again) {
@@ -1211,6 +1413,7 @@ public class HomeActivity extends Activity {
         }
         appsText.setText("Close");
         appsIcon.setImageResource(R.drawable.ic_close);
+        if (appsGlow != null) appsGlow.setAlpha(1f);
         return sheet;
     }
 
@@ -1220,15 +1423,24 @@ public class HomeActivity extends Activity {
         Store.prefs(this).edit().putBoolean("set up", true).apply(); // Settings is the first page until then, so it has been seen.
         sheet = null;
         sheetName = null;
+        settingPicker = null;
+        if (sheetBackdrop != null) { root.removeView(sheetBackdrop); sheetBackdrop = null; }
+        pager.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if (pageIndicator != null) pageIndicator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         s.animate().alpha(0).translationY(px(40)).setDuration(200).withLayer().withEndAction(() -> { if (s.getParent() != null) ((ViewGroup) s.getParent()).removeView(s); });
         appsText.setText("All apps");
         appsIcon.setImageResource(R.drawable.ic_apps);
+        if (appsGlow != null) appsGlow.setAlpha(.35f);
     }
 
     private void openWeather() {
-        if (weather == null || Store.now() - weather.at > 2 * 3600000L) {
+        if (!locationAllowed() || weather == null || Store.now() - weather.at > 2 * 3600000L) {
             nextWeather = 0;
-            say(place() == null ? "Allow location in Settings to see the weather here" : "Needs internet. Trying again");
+            if (!locationAllowed()) {
+                asked = SystemClock.elapsedRealtime();
+                requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION);
+            } else if (place() == null) say("Waiting for a GPS signal");
+            else say("Weather needs internet. Trying again");
             return;
         }
         FrameLayout s = openSheet("Next few hours");
@@ -1255,18 +1467,18 @@ public class HomeActivity extends Activity {
         int all = 1280, high = 629;
         int w = 800, h = 376, way = Home.way(this);
         FrameLayout card = panel(offer, (all - w) / 2, (high - h) / 2, w, h);
-        text(card, "Make Car OS your home screen?", 40, 32, w - 80, 60, 40, figures, p.ink, Gravity.START);
+        text(card, "Make Sarthi your home screen?", 40, 32, w - 80, 60, 40, figures, p.ink, Gravity.START);
         text(card, "It then opens by itself when the display starts.", 40, 104, w - 80, 34, 26, medium, p.soft, Gravity.START);
         text(card, "Your old home screen stays on the display.", 40, 142, w - 80, 34, 26, medium, p.soft, Gravity.START);
-        text(card, way == Home.QUESTION ? "Next, tap Car OS, then Set as default." : way == Home.LIST ? "Next, tap Car OS, then Always." : "Next, choose Car OS in the display's settings.", 40, 196, w - 80, 36, 28, bold, p.accent, Gravity.START);
+        text(card, way == Home.QUESTION ? "Next, tap Sarthi, then Set as default." : way == Home.LIST ? "Next, tap Sarthi, then Always." : "Next, choose Sarthi in the display's settings.", 40, 196, w - 80, 36, 28, bold, p.accent, Gravity.START);
         FrameLayout yes = panel(card, 40, 260, 460, 84), no = panel(card, 516, 260, w - 556, 84);
         ((GradientDrawable) yes.getBackground()).setColor(p.accent);
         ((GradientDrawable) no.getBackground()).setColor(p.line);
-        text(button(yes, "Yes, use Car OS", 0, 0, 460, 84, () -> {
+        text(button(yes, "Yes, use Sarthi", 0, 0, 460, 84, () -> {
             closeOffer();
             asked = SystemClock.elapsedRealtime();
             if (!Home.ask(this, HOME)) say(NO_PAGE);
-        }), "Yes, use Car OS", 0, 0, 460, 84, 32, bold, p.panel, Gravity.CENTER);
+        }), "Yes, use Sarthi", 0, 0, 460, 84, 32, bold, p.panel, Gravity.CENTER);
         text(button(no, "Not now", 0, 0, w - 556, 84, () -> { closeOffer(); say("You can change this in Settings"); }), "Not now", 0, 0, w - 556, 84, 32, bold, p.ink, Gravity.CENTER);
     }
 
@@ -1425,36 +1637,207 @@ public class HomeActivity extends Activity {
     // ---- Settings, which is also the first thing a new user sees ----
     private int settingY;
 
+    private void useSarthi(String action) {
+        if (!SarthiService.permitted(this)) {
+            pendingSarthi = action;
+            requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, SARTHI_MIC);
+            return;
+        }
+        Store.prefs(this).edit().putBoolean("sarthi_enabled", true).apply();
+        SarthiService.request(this, action);
+    }
+
+    private void openSarthiSettings() {
+        FrameLayout s = openSheet("Sarthi"), list = new FrameLayout(this);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list); settingY = 0;
+        boolean enabled = SarthiService.enabled(this);
+        boolean wake = Store.prefs(this).getBoolean("sarthi_wake_enabled", false);
+        boolean greeting = Store.prefs(this).getBoolean("sarthi_greeting", true);
+        boolean marathi = Store.prefs(this).getBoolean("sarthi_marathi", true);
+        setting(list, "Assistant", "Enable Sarthi microphone and voice commands", enabled ? "On" : "Off", () -> {
+            if (enabled) {
+                Store.prefs(this).edit().putBoolean("sarthi_enabled", false).apply();
+                SarthiService.disable(this);
+            } else useSarthi("refresh");
+            openSarthiSettings();
+        });
+        setting(list, "Wake word", "Listen for Hey Sarthi while the display is on", wake ? "On" : "Off", () -> {
+            if (!wake && SarthiWake.count(this) < 3) { trainSarthi(); return; }
+            Store.prefs(this).edit().putBoolean("sarthi_wake_enabled", !wake).apply();
+            if (enabled) SarthiService.request(this, "refresh");
+            openSarthiSettings();
+        });
+        int samples = SarthiWake.count(this);
+        setting(list, "Train wake word", samples + "/3 voice samples saved locally", samples == 3 ? "Retrain" : "Record", this::trainSarthi);
+        setting(list, "Greeting", "Speak once per display boot", greeting ? "On" : "Off", () -> {
+            Store.prefs(this).edit().putBoolean("sarthi_greeting", !greeting).apply(); openSarthiSettings();
+        });
+        String name = Store.prefs(this).getString("sarthi_name", "Omkar");
+        setting(list, "Driver name", "Used in the greeting", name, () -> {
+            android.widget.EditText input = new android.widget.EditText(this);
+            input.setSingleLine(true); input.setText(name); input.setSelection(input.length());
+            new android.app.AlertDialog.Builder(this).setTitle("Driver name").setView(input)
+                    .setNegativeButton("Cancel", null).setPositiveButton("Save", (d, w) -> {
+                        String n = input.getText().toString().trim();
+                        if (!n.isEmpty()) Store.prefs(this).edit().putString("sarthi_name", n).apply();
+                        openSarthiSettings();
+                    }).show();
+        });
+        setting(list, "Language", "Speech recognition and reply language", marathi ? "Marathi" : "English", () -> {
+            Store.prefs(this).edit().putBoolean("sarthi_marathi", !marathi).apply(); openSarthiSettings();
+        });
+        float speed = Store.prefs(this).getFloat("sarthi_speed", 1f);
+        setting(list, "Voice speed", "Applies to recordings and text-to-speech", String.format(Locale.ROOT, "%.1fx", speed), () -> {
+            String[] values = {"0.8x", "1.0x", "1.2x"};
+            new android.app.AlertDialog.Builder(this).setTitle("Voice speed").setItems(values, (d, n) -> {
+                Store.prefs(this).edit().putFloat("sarthi_speed", new float[] {.8f, 1f, 1.2f}[n]).apply();
+                openSarthiSettings();
+            }).show();
+        });
+        boolean contacts = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
+        setting(list, "Contacts access", "Optional, for opening a contact in the dialer", contacts ? "On" : "Allow", () -> {
+            if (!contacts) requestPermissions(new String[] {Manifest.permission.READ_CONTACTS}, SARTHI_CONTACTS);
+        });
+        list.setMinimumHeight(px(settingY));
+        put(s, scroll, 0, 98, grid.at[Logic.SHEET][2], grid.at[Logic.SHEET][3] - 98);
+    }
+
+    private void trainSarthi() {
+        if (SarthiWake.count(this) == 3) {
+            new android.app.AlertDialog.Builder(this).setTitle("Retrain Hey Sarthi?")
+                    .setMessage("This replaces the three saved voice samples.")
+                    .setNegativeButton("Cancel", null).setPositiveButton("Retrain", (d, w) -> {
+                        SarthiWake.clear(this); useSarthi("enroll"); openSarthiSettings();
+                    }).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Train Hey Sarthi")
+                .setMessage("Record three separate samples. Say Hey Sarthi naturally after each tap. Train while parked.")
+                .setNegativeButton("Cancel", null).setPositiveButton("Record sample", (d, w) -> useSarthi("enroll")).show();
+    }
+
+    @Override public void sarthiState(String state, String text) {
+        if (android.os.Looper.myLooper() != Looper.getMainLooper()) {
+            main.post(() -> sarthiState(state, text)); return;
+        }
+        if (sarthiPill == null) return;
+        if (state.equals("level")) {
+            try { sarthiPill.level(Float.parseFloat(text)); } catch (NumberFormatException ignored) {}
+            return;
+        }
+        if (!state.equals("hidden")) sarthiPill.bringToFront();
+        sarthiPill.show(state, text);
+        if (state.equals("done") && text.startsWith("Wake sample") && "Sarthi".equals(sheetName))
+            main.postDelayed(() -> { if ("Sarthi".equals(sheetName)) openSarthiSettings(); }, 1600);
+    }
+
+    @Override public boolean sarthiAction(SarthiCommand c) {
+        try {
+            switch (c.kind) {
+                case HOME: case WORK: case NAV: {
+                    String to = c.kind == SarthiCommand.Kind.NAV ? c.value :
+                            Store.prefs(this).getString("place " + (c.kind == SarthiCommand.Kind.HOME ? "Home" : "Work"), "");
+                    if (to.isEmpty() || !Apps.installed(this, Apps.GOOGLE_MAPS)) return false;
+                    return go(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=" + android.net.Uri.encode(to)))
+                            .setPackage(Apps.GOOGLE_MAPS));
+                }
+                case PLAY: {
+                    MediaController m = media.allowed ? media.current() : null;
+                    if (c.value.isEmpty() && m != null) { m.getTransportControls().play(); return true; }
+                    String id = Apps.button(this, Apps.MUSIC);
+                    Intent i = new Intent("android.media.action.MEDIA_PLAY_FROM_SEARCH").putExtra("query", c.value);
+                    if (id != null) {
+                        i.setPackage(Apps.pkg(id));
+                        if ("app.caros.music".equals(Apps.pkg(id))) i.putExtra("sarthi_result", SarthiService.musicResult());
+                    }
+                    if (i.resolveActivity(getPackageManager()) != null) return go(i);
+                    if (c.value.isEmpty() && id != null)
+                        return go(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                                .setComponent(ComponentName.unflattenFromString(id)));
+                    return false;
+                }
+                case PAUSE: case NEXT: case PREVIOUS: {
+                    MediaController m = media.allowed ? media.current() : null;
+                    if (m == null) return false;
+                    if (c.kind == SarthiCommand.Kind.PAUSE) m.getTransportControls().pause();
+                    else if (c.kind == SarthiCommand.Kind.NEXT && Media.can(m, PlaybackState.ACTION_SKIP_TO_NEXT))
+                        m.getTransportControls().skipToNext();
+                    else if (c.kind == SarthiCommand.Kind.PREVIOUS && Media.can(m, PlaybackState.ACTION_SKIP_TO_PREVIOUS))
+                        m.getTransportControls().skipToPrevious();
+                    else return false;
+                    return true;
+                }
+                case UP: case DOWN:
+                    getSystemService(AudioManager.class).adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                            c.kind == SarthiCommand.Kind.UP ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);
+                    return true;
+                case MUTE: if (!muted) mute(); return muted;
+                case GOODBYE: return true;
+                case OPEN:
+                    for (android.content.pm.ResolveInfo a : Apps.all(this))
+                        if (a.loadLabel(getPackageManager()).toString().equalsIgnoreCase(c.value))
+                            return go(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                                    .setComponent(ComponentName.unflattenFromString(Apps.id(a))));
+                    return false;
+                case CALL:
+                    if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return false;
+                    android.net.Uri uri = android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI;
+                    String[] cols = {android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER};
+                    String number = null;
+                    try (android.database.Cursor q = getContentResolver().query(uri, cols,
+                            android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " = ?",
+                            new String[] {c.value}, null)) {
+                        if (q == null || !q.moveToFirst()) return false;
+                        number = q.getString(0);
+                        if (q.moveToNext() && !number.equals(q.getString(0))) return false;
+                    }
+                    return number != null && go(new Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", number, null)));
+                default: return false;
+            }
+        } catch (RuntimeException e) { return false; }
+    }
+
     private void openSettings() {
         ScrollView old = sheet == null || !"Settings".equals(sheetName) ? null : sheet.findViewWithTag("list");
-        int at = old == null ? 0 : old.getScrollY();
+        int at = old == null ? settingsScroll : old.getScrollY();
+        settingsScroll = 0;
         FrameLayout s = openSheet("Settings"), list = new FrameLayout(this);
         ScrollView scroll = new ScrollView(this);
         scroll.setTag("list");
         scroll.addView(list);
         settingY = 0;
-        setting(list, "Location", "For speed, distance and local weather", located() ? "On" : "Allow", () -> {
+        setting(list, "Location", "Precise for speed, distance and weather", located() ? "On" : locationAllowed() ? "Precise" : "Allow", () -> {
             asked = SystemClock.elapsedRealtime();
             if (!located()) requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION);
         });
         setting(list, "Song names", "Needs notification access. No notification is read", media.allowed ? "On" : "Allow", this::allowSongs);
         boolean isHome = Home.on(this);
-        setting(list, "Home screen", "Open Car OS when the display starts", isHome ? "On" : "Choose", () -> { if (!isHome) offerHome(); else if (!Home.page(this)) say(NO_PAGE); });
+        setting(list, "Home screen", "Open Sarthi when the display starts", isHome ? "On" : "Choose", () -> { if (!isHome) offerHome(); else if (!Home.page(this)) say(NO_PAGE); });
         setting(list, Auto.NAME, "Maps, music and calls from an Android phone", Auto.on(this) ? "On" : "Set up", this::openAuto);
         int shape = Store.prefs(this).getInt("car shape", 0);
         setting(list, "Your car", "Shape and colour, or your own picture", shape < 0 ? "Your picture" : CarArt.COLOUR[Store.prefs(this).getInt("car colour", 1)] + " " + CarArt.SHAPE[shape].toLowerCase(Locale.ROOT).replace("suv", "SUV"), this::openCar);
-        setting(list, "Units", "Fuel log itself always uses km, litres and kg", Logic.UNITS[Logic.units], () -> {
-            Logic.units = (Logic.units + 1) % Logic.UNITS.length;
-            Store.prefs(this).edit().putInt("units", Logic.units).remove("limit").apply();
-            weather = Weather.saved(this);
-            rebuild();
-        });
-        int limit = Store.prefs(this).getInt("limit", 0);
+        setting(list, "Units", "Fuel log itself always uses km, litres and kg", Logic.UNITS[Logic.units], () ->
+            selectSetting("Units", Logic.UNITS, Logic.units, i -> {
+                float limitKmh = (float) speedLimitKmh();
+                Logic.units = i;
+                Store.prefs(this).edit().putInt("units", i).putFloat("limit_kmh", limitKmh).remove("limit").apply();
+                weather = Weather.saved(this);
+                rebuild();
+            }));
+        long limit = Math.round(Logic.dist(speedLimitKmh()));
         setting(list, "Speed warning", "The speed turns red above this", limit == 0 ? "Off" : limit + " " + Logic.speedUnit(), () -> {
-            int i = 0;
-            while (i < LIMITS.length - 1 && LIMITS[i] != limit) i++;
-            Store.prefs(this).edit().putInt("limit", LIMITS[(i + 1) % LIMITS.length]).apply();
-            openSettings();
+            int[] limits = Logic.units == Logic.METRIC ? LIMITS_KMH : LIMITS_MPH;
+            String[] options = new String[limits.length];
+            int selected = 0, nearest = Integer.MAX_VALUE;
+            for (int i = 0; i < limits.length; i++) {
+                options[i] = limits[i] == 0 ? "Off" : limits[i] + " " + Logic.speedUnit();
+                int distance = (int) Math.abs(limits[i] - limit);
+                if (distance < nearest) { nearest = distance; selected = i; }
+            }
+            selectSetting("Speed warning", options, selected, i ->
+                Store.prefs(this).edit().putFloat("limit_kmh", (float) (limits[i] * (Logic.units == Logic.METRIC ? 1 : 1.609344)))
+                        .remove("limit").apply());
         });
         String maps = Apps.maps(this);
         setting(list, "Maps app", "Used by Map, Work, Home and nearby places", maps == null ? "Choose" : Apps.name(this, maps), () -> openPicker("Maps app", a -> {
@@ -1464,6 +1847,7 @@ public class HomeActivity extends Activity {
             openSettings();
         }));
         setting(list, "Welcome voice", "Plays once when the car starts", new String[] {"Off", "Spoken", "Your recording"}[Welcome.choice(this)], this::openVoice);
+        setting(list, "Sarthi assistant", "Voice commands, wake word and greeting", SarthiService.enabled(this) ? "On" : "Off", this::openSarthiSettings);
         boolean carAnim = Store.prefs(this).getBoolean("car_anim", true);
         setting(list, "Car animation", "Driving motion inside the car widget", carAnim ? "On" : "Off", () -> {
             boolean next = !carAnim;
@@ -1473,16 +1857,47 @@ public class HomeActivity extends Activity {
         });
         int idleMin = Store.prefs(this).getInt("idle_min", 2);
         setting(list, "Idle clock", "Show pure black clock after no touch", idleMin == 0 ? "Off" : idleMin + " min", () -> {
-            int idx = 0;
-            while (idx < IDLE_OPTS.length - 1 && IDLE_OPTS[idx] != idleMin) idx++;
-            Store.prefs(this).edit().putInt("idle_min", IDLE_OPTS[(idx + 1) % IDLE_OPTS.length]).apply();
-            openSettings();
+            String[] options = new String[IDLE_OPTS.length];
+            int selected = 0;
+            for (int i = 0; i < IDLE_OPTS.length; i++) {
+                options[i] = IDLE_OPTS[i] == 0 ? "Off" : IDLE_OPTS[i] + " min";
+                if (IDLE_OPTS[i] == idleMin) selected = i;
+            }
+            selectSetting("Idle clock", options, selected, i ->
+                Store.prefs(this).edit().putInt("idle_min", IDLE_OPTS[i]).apply());
         });
-        updateValue = setting(list, "Update Car OS", "Version " + Install.version(this) + ". Gets the newest from GitHub", updateValue(), () -> Install.start(this, getPackageName()));
+        updateValue = setting(list, "Update Sarthi", "Version " + Install.version(this) + ". Gets the newest from GitHub", updateValue(), () -> Install.start(this, getPackageName()));
         setting(list, "About and privacy", "What leaves this display, and credits", "Open", this::openAbout);
         list.setMinimumHeight(px(settingY));
         put(s, scroll, 0, 98, grid.at[Logic.SHEET][2], grid.at[Logic.SHEET][3] - 98);
         if (at > 0) scroll.post(() -> scroll.scrollTo(0, at));
+    }
+
+    private void selectSetting(String title, String[] options, int selected, java.util.function.IntConsumer apply) {
+        ScrollView old = sheet == null ? null : sheet.findViewWithTag("list");
+        settingsScroll = old == null ? 0 : old.getScrollY();
+        FrameLayout s = openSheet(title);
+        settingPicker = title;
+        int w = grid.at[Logic.SHEET][2];
+        ScrollView scroll = new ScrollView(this);
+        FrameLayout list = new FrameLayout(this);
+        scroll.addView(list);
+        for (int i = 0; i < options.length; i++) {
+            final int n = i, y = i * 78;
+            FrameLayout b = button(list, options[i] + (i == selected ? ", selected" : ""), 0, y, w, 78, () -> {
+                apply.accept(n);
+                returnToSettings();
+            });
+            text(b, options[i], 32, 0, w - 210, 78, 28, bold, p.ink, Gravity.START);
+            if (i == selected) text(b, "Selected", w - 174, 0, 142, 78, 22, bold, p.accent, Gravity.END);
+            line(list, 0, y + 76, w, 2);
+        }
+        put(s, scroll, 0, 98, w, grid.at[Logic.SHEET][3] - 98);
+    }
+
+    private void returnToSettings() {
+        settingPicker = null;
+        openSettings();
     }
 
     private void fitTag() { root.setTag((frame.getWidth() - frame.getPaddingLeft() - frame.getPaddingRight()) + "x" + (frame.getHeight() - frame.getPaddingTop() - frame.getPaddingBottom())); }
@@ -1491,9 +1906,10 @@ public class HomeActivity extends Activity {
     private TextView setting(FrameLayout in, String title, String sub, String value, Runnable tap) {
         int w = grid.at[Logic.SHEET][2], y = settingY;
         FrameLayout b = button(in, title + ", " + value, 0, y, w, 104, tap);
-        text(b, title, 32, 18, w - 370, 36, 30, bold, p.ink, Gravity.START);
-        text(b, sub, 32, 56, w - 370, 28, 21, medium, p.soft, Gravity.START);
         TextView v = text(b, value, w - 332, 0, 300, 104, 26, bold, value.equals("On") ? p.soft : p.accent, Gravity.END);
+        int valueSpace = Math.max(140, Math.min(350, (int) Math.ceil(v.getPaint().measureText(value) / layoutScale) + 80));
+        text(b, title, 32, 18, w - valueSpace, 36, 30, bold, p.ink, Gravity.START);
+        text(b, sub, 32, 56, w - valueSpace, 28, 21, medium, p.soft, Gravity.START);
         line(in, 0, y + 104, w, 2);
         settingY += 106;
         return v;
@@ -1566,7 +1982,7 @@ public class HomeActivity extends Activity {
         FrameLayout s = openSheet("About and privacy");
         int w = grid.at[Logic.SHEET][2];
         String[] lines = {
-            "Car OS has no account, no ads and no tracking. Your trips, places and settings stay on this display.",
+            "Sarthi has no account, no ads and no tracking. Your trips, places and settings stay on this display.",
             "For weather, your position to about 1 km goes to Open-Meteo.com.",
             "Work, Home and nearby places open in your maps app, which then knows where you go.",
             "Only Update and Install contact GitHub, when you tap them.",

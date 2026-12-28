@@ -18,6 +18,10 @@ android {
         assets.setSrcDirs(listOf("assets"))
     }
     sourceSets.getByName("test").java.setSrcDirs(listOf("test/unit"))
+    sourceSets.getByName("debug") {
+        manifest.srcFile("debug/AndroidManifest.xml")
+        java.setSrcDirs(listOf("debug-src"))
+    }
     // Anyone, F-Droid included, can rebuild the released app exactly, so nothing extra goes into it.
     dependenciesInfo { includeInApk = false }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_11; targetCompatibility = JavaVersion.VERSION_11 }

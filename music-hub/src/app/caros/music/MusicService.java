@@ -208,8 +208,13 @@ public class MusicService extends Service {
     private void startCurrent() {
         Library.Song s = current();
         if (s == null) return;
+        playing = false;
         releasePlayer();
-        if (!requestFocus()) return;
+        if (!requestFocus()) {
+            publishState(); notifyUI();
+            android.widget.Toast.makeText(this, "Audio is in use by another app", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
 
         player = new MediaPlayer();
         player.setAudioAttributes(new AudioAttributes.Builder()
@@ -219,11 +224,13 @@ public class MusicService extends Service {
         try {
             player.setDataSource(this, s.uri);
             player.setOnCompletionListener(mp -> {
+                if (player != mp) return;
                 if (repeat == REPEAT_ONE) startCurrent();
                 else next();
             });
             player.setOnPreparedListener(mp -> {
-                mp.start();
+                if (player != mp) return;
+                try { mp.start(); } catch (RuntimeException e) { playbackFailed(); return; }
                 playing = true;
                 Library.recordRecent(getApplicationContext(), s);
                 publishMetadata(s);
@@ -231,12 +238,23 @@ public class MusicService extends Service {
                 updateNotification(s);
                 notifyUI();
             });
+            player.setOnErrorListener((mp, what, extra) -> {
+                if (player == mp) playbackFailed();
+                return true;
+            });
             player.prepareAsync();
         } catch (IOException | RuntimeException e) {
-            playing = false;
-            publishState();
-            notifyUI();
+            playbackFailed();
         }
+    }
+
+    private void playbackFailed() {
+        playing = false;
+        releasePlayer();
+        if (focusRequest != null) audio.abandonAudioFocusRequest(focusRequest);
+        publishState();
+        notifyUI();
+        android.widget.Toast.makeText(this, "Could not play this song", android.widget.Toast.LENGTH_LONG).show();
     }
 
     private void resumeInternal() {

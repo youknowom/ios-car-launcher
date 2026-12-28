@@ -93,6 +93,7 @@ final class Pager extends ViewGroup {
             scrollTo(next, 0);
             dragging = true;
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (action == MotionEvent.ACTION_UP && !dragging) performClick();
             velocity.computeCurrentVelocity(1000);
             float vx = velocity.getXVelocity();
             int w = Math.max(1, getWidth());
@@ -107,6 +108,11 @@ final class Pager extends ViewGroup {
             velocity.recycle();
             velocity = null;
         }
+        return true;
+    }
+
+    @Override public boolean performClick() {
+        super.performClick();
         return true;
     }
 }

@@ -196,7 +196,7 @@ final class Install {
 
         /** Runs in the new version. Up to Android 9 another home screen may have come up while this one was being replaced. */
         private static void updated(Context c) {
-            message = "Car OS is now version " + version(c);
+            message = "Sarthi is now version " + version(c);
             boolean asked = Store.prefs(c).getBoolean("updating", false);
             Store.prefs(c).edit().remove("updating").apply();
             if (asked && Build.VERSION.SDK_INT < 29) {

@@ -5,6 +5,13 @@ import java.util.Arrays;
 import org.junit.Test;
 
 public class LogicTest {
+    @Test public void speedWarningRequiresAValidFixAndEnabledLimit() {
+        assertFalse(Logic.speedOver(-1, 80));
+        assertFalse(Logic.speedOver(Double.NaN, 80));
+        assertFalse(Logic.speedOver(100, 0));
+        assertFalse(Logic.speedOver(80, 80));
+        assertTrue(Logic.speedOver(80.1, 80));
+    }
     static double[] h(double v) { double[] a = new double[24]; Arrays.fill(a, v); return a; }
     static final double[] DRY = {0, 0, 0, 0, 0};
     static final int[] CALM = {0, 0, 0, 0, 0};
