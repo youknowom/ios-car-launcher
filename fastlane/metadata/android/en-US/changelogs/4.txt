@@ -1,0 +1,1 @@
+New: cars that run on CNG show kg, km per kg and the CNG left, and a low cylinder leads to a CNG station. Needs Fuel Log 1.3.0 or newer.

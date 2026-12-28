@@ -1,0 +1,1 @@
+New: when you first open Car Home, it asks whether to make it your home screen, and tells you what to tap next. You can say Not now and choose it later in Settings. If it is already your home screen, it doesn't ask.

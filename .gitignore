@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+music-hub/.gradle/
+music-hub/build/
+*.iml
+.idea/
+.DS_Store
