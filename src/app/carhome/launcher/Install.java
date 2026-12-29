@@ -23,7 +23,7 @@ import java.net.URL;
  */
 final class Install {
     /** Each release must be tagged v1.2.3 and hold a file CarHome-1.2.3.apk, or displays can't find it. */
-    private static final String RELEASES = "https://github.com/youknowom/car-os/releases/";
+    private static final String RELEASES = "https://github.com/youknowom/car-launcher/releases/";
 
     /** The app that percent is about, and the session Android has of it, else -1. */
     private static String app = "";
@@ -189,7 +189,7 @@ final class Install {
                 question = i.getParcelableExtra(Intent.EXTRA_INTENT);
                 asksFor = i.getAction();
             } else if (status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_FAILURE_ABORTED) {
-                message = status == PackageInstaller.STATUS_FAILURE_STORAGE ? "Not enough free space. Remove an app or some files and try again" : self ? "This display didn't install the update. Get it from github.com/youknowom/car-os/releases" : "This display didn't install it. The page under How to connect has other ways";
+                message = status == PackageInstaller.STATUS_FAILURE_STORAGE ? "Not enough free space. Remove an app or some files and try again" : self ? "This display didn't install the update. Get it from github.com/youknowom/car-launcher/releases" : "This display didn't install it. The page under How to connect has other ways";
             }
             Auto.changed();
         }

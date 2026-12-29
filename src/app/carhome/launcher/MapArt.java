@@ -16,12 +16,24 @@ import android.view.View;
  */
 final class MapArt extends View {
     private final boolean light;
+    private boolean navigating;
     private Bitmap cache;
     private int cacheW, cacheH;
 
     MapArt(Context c, boolean light) {
         super(c);
         this.light = light;
+    }
+
+    /** Hide the decorative route while real navigation details are displayed. */
+    void setNavigating(boolean on) {
+        if (navigating == on) return;
+        navigating = on;
+        if (cache != null) {
+            // The previous bitmap may still be referenced by a rendered frame.
+            cache = cacheW > 0 && cacheH > 0 ? render(cacheW, cacheH) : null;
+        }
+        invalidate();
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
@@ -91,7 +103,8 @@ final class MapArt extends View {
         road2.cubicTo(w * 0.38f, h * 0.35f, w * 0.65f, h * 0.55f, w * 0.92f, h + 10);
         c.drawPath(road2, p);
 
-        // Decorative route curve on the right side (glowing blue stroke + cheap radial halo).
+        // The decorative route is only shown when navigation is idle.
+        if (!navigating) {
         float sx = w * 0.50f, sy = h * 0.68f, ex = w * 0.79f, ey = h * 0.44f;
         Path route = new Path();
         route.moveTo(sx, sy);
@@ -117,8 +130,10 @@ final class MapArt extends View {
         c.drawCircle(ex, ey, Math.max(9f, w * 0.025f), p);
         p.setColor(light ? 0xFF007AFF : 0xFF0A84FF);
         c.drawCircle(ex, ey, Math.max(5.5f, w * 0.015f), p);
+        }
 
         // Subtle left-to-right readability scrim so title text always has high contrast.
+        p.setStyle(Paint.Style.FILL);
         p.setShader(new LinearGradient(0, 0, w * 0.68f, 0,
                 light ? 0xD8F8FAFF : 0xC80F1424,
                 light ? 0x00F8FAFF : 0x000F1424,

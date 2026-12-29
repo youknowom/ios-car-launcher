@@ -21,7 +21,7 @@ The launcher APK is at `build/outputs/apk/debug/CarHome-debug.apk`. Install the 
 
 ## Permissions and external services
 
-Location supports speed, trips and weather. Weather requests send a rounded position to Open-Meteo. Notification access provides media-session details. Microphone and optional Contacts access support Sarthi. Android speech providers may process voice or text online. See the [privacy policy](PRIVACY.md) for details.
+Location supports speed, trips and weather. Weather requests send a rounded position to Open-Meteo. Notification access provides media-session details and available Google Maps navigation text. Microphone and optional Contacts access support Sarthi. Android speech providers may process voice or text online. See the [privacy policy](PRIVACY.md) for details.
 
 Maps and Android Auto depend on separately installed apps. Test speech recognition, wake accuracy, GPS and audio routing on the actual car display before relying on them.
 

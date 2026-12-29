@@ -89,6 +89,11 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     private String lastArtKey = "";
     private int lastArtColor;
     private TextView appsText, autoText, autoValue, updateValue;
+    private TextView mapTitle, mapSub, mapTurn, mapTurnDistance;
+    private View mapPrompt, mapAuto, mapWork, mapHome;
+    private FrameLayout mapHit;
+    private MapArt mapArt;
+    private final Runnable navigationChanged = this::showNavigation;
     private String autoName;
     private View weatherTile, muteTile;
     private FrameLayout sheet;
@@ -121,7 +126,8 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         figures = font("inter_semibold.ttf", "sans-serif-medium");
         Logic.units = Store.prefs(this).getInt("units", Logic.METRIC);
         Logic.h24 = android.text.format.DateFormat.is24HourFormat(this);
-        media = new Media(this, this::showMedia);
+        media = new Media(this, this::mediaChanged);
+        NavigationFeed.add(navigationChanged);
         SarthiService.attach(this);
         fuel = Fuel.saved(this);
         fuelLog = Fuel.installed(this);
@@ -206,6 +212,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); closeSheet(); }
 
     @Override protected void onDestroy() {
+        NavigationFeed.remove(navigationChanged);
         SarthiService.detach(this);
         if (muted) muted(false);
         getSystemService(AudioManager.class).abandonAudioFocus(focus);
@@ -491,22 +498,29 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         // 1. Navigation (largest widget) with static drawn roads, route & Work/Home chips.
         int nw = 630, nh = 295;
         FrameLayout nav = glassPanel(page1, 0, 0, nw, nh, 28, p.glass);
-        put(nav, new MapArt(this, p.light), 0, 0, nw, nh);
+        mapArt = put(nav, new MapArt(this, p.light), 0, 0, nw, nh);
         String maps = Apps.maps(this), mapsName = maps == null ? "your maps app" : Apps.name(this, maps);
-        FrameLayout mapHit = button(nav, "Open " + mapsName, 0, 0, nw, nh - 102, this::openMaps);
-        text(mapHit, "Map", 28, 22, nw - 130, 62, 50, figures, p.ink, Gravity.START);
-        text(mapHit, "Open " + mapsName, 30, 84, nw - 140, 28, 20, medium, p.soft, Gravity.START);
+        mapHit = button(nav, "Open " + mapsName, 0, 0, nw, nh, this::openMapWidget);
+        mapTitle = text(mapHit, "Map", 28, 22, nw - 130, 62, 50, figures, p.ink, Gravity.START);
+        mapSub = text(mapHit, "Open " + mapsName, 30, 84, nw - 140, 28, 20, medium, p.soft, Gravity.START);
+        mapTurn = text(mapHit, "", 30, 143, nw - 60, 72, 28, bold, p.ink, Gravity.START);
+        mapTurn.setSingleLine(false); mapTurn.setMaxLines(2); mapTurn.setEllipsize(TextUtils.TruncateAt.END);
+        mapTurnDistance = text(mapHit, "", 30, 220, nw - 60, 36, 21, medium, p.soft, Gravity.START);
+        FrameLayout prompt = button(nav, "Enable notification access for live ETA", 26, 80, 460, 42, this::allowSongs);
+        text(prompt, "Enable notification access for live ETA", 4, 0, 452, 42, 20, bold, p.accent, Gravity.START);
+        mapPrompt = prompt;
         icon(mapHit, R.drawable.ic_widget_navigation, nw - 94, 24, 66, p.accent);
         autoText = null;
         if (Auto.on(this)) {
             FrameLayout autoChip = glassPanel(nav, 26, 126, 260, 56, 28, p.chip);
+            mapAuto = autoChip;
             FrameLayout ab = button(autoChip, autoName = Auto.name(this), 0, 0, 260, 56, this::tapAuto);
             ab.setOnLongClickListener(v -> { openAuto(); return true; });
             icon(ab, R.drawable.ic_auto, 12, 10, 36, p.accent);
             autoText = text(ab, autoName, 56, 8, 192, 40, 17, bold, p.ink, Gravity.START);
-        }
-        placeChip(nav, "Work", 24, nh - 92, 282, 72, true);
-        placeChip(nav, "Home", 323, nh - 92, 282, 72, false);
+        } else mapAuto = null;
+        mapWork = placeChip(nav, "Work", 24, nh - 92, 282, 72, true);
+        mapHome = placeChip(nav, "Home", 323, nh - 92, 282, 72, false);
 
         // 2. Music widget (dynamic album-art gradient, computed once per track).
         int mw = 471, mh = 295;
@@ -721,6 +735,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         showCar();
         showWeather();
         showMedia();
+        showNavigation();
         showMute();
         showAuto();
     }
@@ -841,7 +856,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         return bm;
     }
 
-    private void placeChip(ViewGroup in, String name, int x, int y, int w, int h, boolean primary) {
+    private View placeChip(ViewGroup in, String name, int x, int y, int w, int h, boolean primary) {
         FrameLayout chip = glassPanel(in, x, y, w, h, 24, primary ? p.accent : p.glassAlt);
         FrameLayout b = button(chip, name, 0, 0, w, h, () -> {
             String to = Store.prefs(this).getString("place " + name, null);
@@ -852,6 +867,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         boolean saved = Store.prefs(this).contains("place " + name);
         String label = saved ? name : "Set " + name;
         text(b, label, 12, 0, w - 24, h, 26, bold, primary ? Color.WHITE : p.ink, Gravity.CENTER);
+        return chip;
     }
 
     private void updateDots(int current) {
@@ -1102,6 +1118,51 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         next.setAlpha(canNext ? 1f : 0.35f);
         ((View) prev.getParent()).setEnabled(canPrev);
         ((View) next.getParent()).setEnabled(canNext);
+    }
+
+    private void mediaChanged() {
+        showMedia();
+        showNavigation();
+    }
+
+    private void showNavigation() {
+        if (mapTitle == null || mapPrompt == null || mapWork == null || mapHome == null) return;
+        NavigationParser.State route = media != null && media.allowed ? NavigationFeed.state() : null;
+        boolean live = route != null, access = media != null && media.allowed;
+        if (mapArt != null) mapArt.setNavigating(live);
+        mapPrompt.setVisibility(access ? View.GONE : View.VISIBLE);
+        mapSub.setVisibility(access ? View.VISIBLE : View.GONE);
+        mapWork.setVisibility(live ? View.GONE : View.VISIBLE);
+        mapHome.setVisibility(live ? View.GONE : View.VISIBLE);
+        if (mapAuto != null) mapAuto.setVisibility(live ? View.GONE : View.VISIBLE);
+        mapTurn.setVisibility(live && !route.instruction.isEmpty() ? View.VISIBLE : View.GONE);
+        String turnDistance = live && !route.turnDistance.isEmpty() && !route.instruction.contains(route.turnDistance)
+                ? "In " + route.turnDistance : "";
+        mapTurnDistance.setVisibility(!turnDistance.isEmpty() ? View.VISIBLE : View.GONE);
+        if (!live) {
+            set(mapTitle, "Map");
+            String maps = Apps.maps(this);
+            set(mapSub, "Open " + (maps == null ? "your maps app" : Apps.name(this, maps)));
+            mapHit.setContentDescription("Open maps");
+        } else {
+            set(mapTitle, route.eta.isEmpty() ? "Navigating" : "ETA " + route.eta);
+            String sub = route.destination;
+            if (!route.remaining.isEmpty()) sub += (sub.isEmpty() ? "" : "  ·  ") + route.remaining + " remaining";
+            set(mapSub, sub.isEmpty() ? "Google Maps" : sub);
+            set(mapTurn, route.instruction);
+            set(mapTurnDistance, turnDistance);
+            mapHit.setContentDescription("Open Google Maps. " + mapTitle.getText() + ". " + mapSub.getText()
+                    + (route.instruction.isEmpty() ? "" : ". " + route.instruction));
+        }
+    }
+
+    private void openMapWidget() {
+        if (media != null && media.allowed && NavigationFeed.state() != null) {
+            if (NavigationFeed.open()) return;
+            Intent maps = getPackageManager().getLaunchIntentForPackage(MediaAccess.MAPS_PACKAGE);
+            if (maps != null && go(maps)) return;
+        }
+        openMaps();
     }
 
     private static String mediaTime(long ms) {
@@ -1811,7 +1872,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
             asked = SystemClock.elapsedRealtime();
             if (!located()) requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION);
         });
-        setting(list, "Song names", "Needs notification access. No notification is read", media.allowed ? "On" : "Allow", this::allowSongs);
+        setting(list, "Music and navigation", "Notification access for songs and Maps ETA", media.allowed ? "On" : "Allow", this::allowSongs);
         boolean isHome = Home.on(this);
         setting(list, "Home screen", "Open Sarthi when the display starts", isHome ? "On" : "Choose", () -> { if (!isHome) offerHome(); else if (!Home.page(this)) say(NO_PAGE); });
         setting(list, Auto.NAME, "Maps, music and calls from an Android phone", Auto.on(this) ? "On" : "Set up", this::openAuto);
@@ -1986,7 +2047,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
             "For weather, your position to about 1 km goes to Open-Meteo.com.",
             "Work, Home and nearby places open in your maps app, which then knows where you go.",
             "Only Update and Install contact GitHub, when you tap them.",
-            "Notification access is used only to see which song is playing.",
+            "Notification access provides song details and Google Maps navigation text. Navigation text stays in memory.",
             "Weather and air quality data by Open-Meteo.com, licence CC BY 4.0.",
             "Speed comes from GPS. Trust your car's own speedometer.",
             "Open Headunit, by Andr\u00e9 Rinas (AGPL-3.0), shows Android Auto. Google made or approved neither app.",

@@ -1,10 +1,18 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M54,25 A29,29 0,1 1,54 83 A29,29 0,1 1,54 25 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="radial" android:centerX="49" android:centerY="45" android:gradientRadius="36"
-                android:startColor="#FFFFFFFF" android:centerColor="#FF4EDFFF" android:endColor="#FF9254EF" />
-        </aapt:attr>
-    </path>
-    <path android:fillColor="#BFFFFFFF" android:pathData="M37,52 L40,52 L40,57 L37,57 Z M44,47 L47,47 L47,62 L44,62 Z M51,42 L55,42 L55,67 L51,67 Z M59,47 L62,47 L62,62 L59,62 Z M66,51 L69,51 L69,58 L66,58 Z" />
+    <!-- A road shaped into an S, with a restrained metallic finish. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.94" android:scaleY="0.94">
+        <group android:translateY="2">
+            <path android:fillColor="#88050C15"
+                android:pathData="M76,27 L49,27 C37,27 30,34 30,44 C30,53 36,59 48,62 L58,65 C63,66 65,68 65,71 C65,74 62,76 56,76 L35,76 L29,84 L56,84 C70,84 79,79 79,69 C79,60 73,54 62,51 L49,47 C44,46 42,44 42,41 C42,38 45,35 51,35 L70,35 Z" />
+        </group>
+        <path android:pathData="M76,27 L49,27 C37,27 30,34 30,44 C30,53 36,59 48,62 L58,65 C63,66 65,68 65,71 C65,74 62,76 56,76 L35,76 L29,84 L56,84 C70,84 79,79 79,69 C79,60 73,54 62,51 L49,47 C44,46 42,44 42,41 C42,38 45,35 51,35 L70,35 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="41" android:startY="26" android:endX="64" android:endY="86"
+                    android:startColor="#FFF5FAFE" android:centerColor="#FF9AB6C9" android:endColor="#FFD8E8F2" android:type="linear" />
+            </aapt:attr>
+        </path>
+        <path android:strokeColor="#FF245A70" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M55,31 L65,31 M42,33 C39,35 37,38 36,41 M39,49 C41,52 44,54 48,55 M54,57 L62,59 M69,62 C72,64 74,67 73,70 M70,75 C68,78 65,79 61,80 M49,80 L41,80" />
+    </group>
 </vector>
