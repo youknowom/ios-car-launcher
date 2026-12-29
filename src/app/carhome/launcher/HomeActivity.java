@@ -88,7 +88,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     private View aqiBar, muteTile2;
     private String lastArtKey = "";
     private int lastArtColor;
-    private TextView appsText, autoText, autoValue, updateValue;
+    private TextView appsText, autoText, autoValue, launcherUpdateValue, musicUpdateValue, installPermissionValue;
     private TextView mapTitle, mapSub, mapTurn, mapTurnDistance;
     private View mapPrompt, mapAuto, mapWork, mapHome;
     private FrameLayout mapHit;
@@ -271,7 +271,8 @@ public class HomeActivity extends Activity implements SarthiService.Host {
             if (root == null) return;
             showCar();
             updateProgress();
-            if (Install.percent >= 0 || Auto.NAME.equals(sheetName) || "Settings".equals(sheetName)) showAuto();
+            if (Install.percent >= 0 || Auto.NAME.equals(sheetName) || "Settings".equals(sheetName) || "Updates".equals(sheetName)) showAuto();
+            if ("Updates".equals(sheetName)) showUpdateValues();
             long t = SystemClock.elapsedRealtime();
             if (t > nextWeather && !fetching) fetchWeather();
             // Auto-wake / auto-show idle clock screen.
@@ -1265,7 +1266,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
             Install.question = null;
         } else if (visible && Auto.waiting && Auto.on(this) && ours) { Auto.waiting = false; go(Auto.screen()); }
         if (autoValue != null && Auto.NAME.equals(sheetName)) set(autoValue, autoValue());
-        if (updateValue != null && "Settings".equals(sheetName)) set(updateValue, updateValue());
+        if ("Updates".equals(sheetName)) showUpdateValues();
         if (autoText != null) set(autoText, ours && Install.percent(Auto.APP) >= 0 ? "Loading " + Install.percent + "%" : Auto.open(this) == null ? Install.running(this, Auto.APP) ? "Installing" : "Tap to set up" : ours && Auto.live ? "Phone connected" : "Tap to open");
     }
 
@@ -1276,11 +1277,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
 
     private String autoValue() {
         return Install.percent(Auto.APP) >= 0 ? Install.percent + "%" : !Apps.installed(this, Auto.APP) ? Install.running(this, Auto.APP) ? "Installing" : "Install" : Auto.app(this).equals(Auto.APP) ? "Open" : "Use this";
-    }
-
-    private String updateValue() {
-        int n = Install.percent(getPackageName());
-        return n == 0 ? "Checking" : n > 0 ? n + "%" : Install.running(this, getPackageName()) ? "Installing" : Install.newest ? "Up to date" : "Update";
     }
 
     private void openAuto() {
@@ -1927,11 +1923,53 @@ public class HomeActivity extends Activity implements SarthiService.Host {
             selectSetting("Idle clock", options, selected, i ->
                 Store.prefs(this).edit().putInt("idle_min", IDLE_OPTS[i]).apply());
         });
-        updateValue = setting(list, "Update Sarthi", "Version " + Install.version(this) + ". Gets the newest from GitHub", updateValue(), () -> Install.start(this, getPackageName()));
+        setting(list, "App updates", "Sarthi Launcher and Music Hub", "Open", this::openUpdates);
         setting(list, "About and privacy", "What leaves this display, and credits", "Open", this::openAbout);
         list.setMinimumHeight(px(settingY));
         put(s, scroll, 0, 98, grid.at[Logic.SHEET][2], grid.at[Logic.SHEET][3] - 98);
         if (at > 0) scroll.post(() -> scroll.scrollTo(0, at));
+    }
+
+    private void openUpdates() {
+        FrameLayout s = openSheet("Updates"), list = new FrameLayout(this);
+        settingPicker = "Updates";
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        settingY = 0;
+        launcherUpdateValue = setting(list, "Sarthi Launcher", "Check the hosted version and download it", Install.updateValue(this, getPackageName()),
+                () -> beginUpdate(getPackageName()));
+        musicUpdateValue = setting(list, "Music Hub", "Separate companion app · install or update here", Install.updateValue(this, Install.MUSIC_HUB),
+                () -> beginUpdate(Install.MUSIC_HUB));
+        installPermissionValue = setting(list, "Install access", "Allow Sarthi to open Android's installer", installAllowed() ? "Allowed" : "Allow", this::openInstallAccess);
+        list.setMinimumHeight(px(settingY));
+        put(s, scroll, 0, 98, grid.at[Logic.SHEET][2], grid.at[Logic.SHEET][3] - 98);
+        showUpdateValues();
+    }
+
+    private void showUpdateValues() {
+        if (!"Updates".equals(sheetName)) return;
+        if (launcherUpdateValue != null) set(launcherUpdateValue, Install.updateValue(this, getPackageName()));
+        if (musicUpdateValue != null) set(musicUpdateValue, Install.updateValue(this, Install.MUSIC_HUB));
+        if (installPermissionValue != null) set(installPermissionValue, installAllowed() ? "Allowed" : "Allow");
+    }
+
+    private boolean installAllowed() {
+        return android.os.Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls();
+    }
+
+    private void beginUpdate(String pkg) {
+        if (!installAllowed()) { openInstallAccess(); return; }
+        Install.start(this, pkg);
+    }
+
+    private void openInstallAccess() {
+        if (installAllowed()) {
+            say("Android will ask you to confirm each install.");
+            return;
+        }
+        Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                android.net.Uri.fromParts("package", getPackageName(), null));
+        go(i);
     }
 
     private void selectSetting(String title, String[] options, int selected, java.util.function.IntConsumer apply) {

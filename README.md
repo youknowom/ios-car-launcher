@@ -8,6 +8,7 @@ A lightweight Android launcher for landscape car displays. The home screen keeps
 - A second page with weather and air quality, a parking timer, fuel search, and shortcuts for radio, appearance, settings and mute.
 - Day and night themes, configurable units and speed warning, car appearance, and an idle clock.
 - Sarthi push-to-talk, optional locally trained wake word, voice commands and configurable greetings. See [Sarthi setup](docs/SARTHI.md) for requirements and limitations.
+- Settings → App updates checks the hosted launcher build and installs or updates the separate Music Hub companion.
 
 ## Build and test
 

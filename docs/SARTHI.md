@@ -4,6 +4,8 @@ Sarthi is part of the launcher. Open Settings → Sarthi assistant to enable it,
 
 For hands-free use, record three natural “Hey Sarthi” samples while parked, then turn on Wake word. The local detector uses mel cepstral features and dynamic time warping against these samples. It requires no key or network. Its accuracy and false-trigger rate need testing in the actual cabin. The microphone foreground service is active only while needed and releases capture when the display turns off.
 
+Settings → App updates checks the Sarthi Launcher and can install or update Music Hub. The launcher reads version, size and SHA-256 from the download website, verifies the APK, then lets Android show its normal install confirmation. Allow Sarthi to install apps under Android's Install unknown apps page first. Both preview APKs must keep the same signing key for later updates.
+
 Android supplies speech recognition and text-to-speech. The installed provider determines language availability and whether it uses the network. Navigation needs Google Maps and saved Home/Work places. Calling needs optional Contacts permission and opens the dialer for confirmation.
 
 ## Recorded replies

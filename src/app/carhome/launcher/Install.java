@@ -11,19 +11,24 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import org.json.JSONException;
+import org.json.JSONObject;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ConcurrentHashMap;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
  * Downloads an app and hands it to Android, which asks the driver before it installs.
- * Only after a tap, and only for two apps: a newer Car Home, and Open Headunit.
+ * The launcher and Music Hub use the hosted, checksum-verified update index. Open Headunit uses its pinned release.
  */
 final class Install {
-    /** Each release must be tagged v1.2.3 and hold a file CarHome-1.2.3.apk, or displays can't find it. */
-    private static final String RELEASES = "https://github.com/youknowom/car-launcher/releases/";
+    private static final String UPDATE_INDEX = "https://raw.githubusercontent.com/youknowom/car-launcher/main/public/updates/latest.json";
+    private static final String DOWNLOADS = "https://raw.githubusercontent.com/youknowom/car-launcher/main/public";
+    static final String MUSIC_HUB = "app.caros.music";
 
     /** The app that percent is about, and the session Android has of it, else -1. */
     private static String app = "";
@@ -32,6 +37,8 @@ final class Install {
     static volatile int percent = -1;
     /** Car Home was looked up and this is the newest. */
     static boolean newest;
+    private static final ConcurrentHashMap<String, String> states = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, String> targetVersions = new ConcurrentHashMap<>();
     /** Android's question whether to install, until the driver has seen it, and the app it is about. */
     static Intent question;
     static String asksFor;
@@ -44,6 +51,23 @@ final class Install {
     private Install() {}
 
     static int percent(String pkg) { return pkg.equals(app) ? percent : -1; }
+
+    static String updateValue(Context c, String pkg) {
+        int n = percent(pkg);
+        if (n >= 0) {
+            String target = targetVersions.get(pkg);
+            return target == null ? "Checking" : "v" + target + " · " + n + "%";
+        }
+        if (running(c, pkg)) return "Installing";
+        String state = states.get(pkg);
+        if (state != null) return state;
+        return installedCode(c, pkg) > 0 ? "Check" : "Install";
+    }
+
+    static String installedVersion(Context c, String pkg) {
+        try { return "Installed v" + c.getPackageManager().getPackageInfo(pkg, 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) { return "Not installed on this display"; }
+    }
 
     /** How far Android says an install is: it has the whole file at .8, and the driver has said yes at .9. The same from Android 8 to 16. */
     private static final float WHOLE = .79f, AGREED = .85f;
@@ -62,6 +86,8 @@ final class Install {
         if (asked != 0 && SystemClock.elapsedRealtime() - asked < 5000) return;
         Context c = any.getApplicationContext();
         boolean self = pkg.equals(c.getPackageName());
+        states.put(pkg, "Checking");
+        targetVersions.remove(pkg);
         app = pkg;
         percent = 0;
         session = -1;
@@ -72,16 +98,16 @@ final class Install {
             String wrong = null;
             try {
                 if (!running(c, pkg)) {
-                    if (!self) {
+                    if (pkg.equals(Auto.APP)) {
                         if (!askAgain(c, pkg, true)) fetch(c, pkg, Auto.FILE, Auto.SIZE, Auto.SHA256);
                         asked = true;
                     } else {
-                        String there = Logic.release(address(RELEASES + "latest"));
-                        same = !Logic.newer(there, version(c));
+                        UpdateSpec latest = latest(pkg);
+                        targetVersions.put(pkg, latest.versionName);
+                        same = latest.versionCode <= installedCode(c, pkg);
                         if (!same) {
                             askAgain(c, pkg, false);
-                            // Android itself refuses an update that isn't signed with the same key as this app.
-                            fetch(c, pkg, RELEASES + "download/v" + there + "/CarHome-" + there + ".apk", 0, null);
+                            fetch(c, pkg, latest.url, latest.size, latest.sha256);
                             asked = true;
                         }
                     }
@@ -95,10 +121,55 @@ final class Install {
             main.post(() -> {
                 if (!wait) percent = -1;
                 if (said != null) message = said;
-                newest = done;
+                String target = targetVersions.get(pkg);
+                states.put(pkg, said != null ? "Unavailable" : done ? "Up to date · v" + target : wait ? "Confirm install" : "Ready");
+                if (self) newest = done;
                 Auto.changed();
             });
         }).start();
+    }
+
+    private static final class UpdateSpec {
+        final long versionCode;
+        final String versionName, url, sha256;
+        final int size;
+        UpdateSpec(long code, String name, String url, int size, String sha) {
+            versionCode = code; versionName = name; this.url = url; this.size = size; sha256 = sha;
+        }
+    }
+
+    private static UpdateSpec latest(String pkg) throws IOException {
+        HttpURLConnection h = open(UPDATE_INDEX);
+        try (InputStream in = h.getInputStream()) {
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int n;
+            while ((n = in.read(buffer)) != -1) {
+                if (bytes.size() + n > 32768) throw new IOException("Update list is too large");
+                bytes.write(buffer, 0, n);
+            }
+            JSONObject app = new JSONObject(bytes.toString(StandardCharsets.UTF_8.name()))
+                    .getJSONObject("apps").getJSONObject(pkg);
+            long code = app.getLong("versionCode");
+            String name = app.getString("versionName");
+            String file = app.getString("file");
+            int size = app.getInt("sizeBytes");
+            String sha = app.getString("sha256").toLowerCase(java.util.Locale.ROOT);
+            if (code < 1 || size < 1 || !file.matches("/downloads/[A-Za-z0-9._-]+\\.apk") || !sha.matches("[0-9a-f]{64}"))
+                throw new IOException("Invalid update details");
+            return new UpdateSpec(code, name, DOWNLOADS + file, size, sha);
+        } catch (JSONException e) {
+            throw new IOException("Invalid update list", e);
+        } finally {
+            h.disconnect();
+        }
+    }
+
+    private static long installedCode(Context c, String pkg) {
+        try {
+            android.content.pm.PackageInfo info = c.getPackageManager().getPackageInfo(pkg, 0);
+            return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        } catch (PackageManager.NameNotFoundException e) { return 0; }
     }
 
     static String version(Context c) {
@@ -182,14 +253,22 @@ final class Install {
         @Override public void onReceive(Context c, Intent i) {
             if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) { updated(c); return; }
             int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            String pkg = i.getAction();
             boolean now = i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) == session; // Else it is about the other app, or a leftover that was thrown away.
             if (now) { percent = -1; asked = 0; }
             boolean self = c.getPackageName().equals(i.getAction());
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 question = i.getParcelableExtra(Intent.EXTRA_INTENT);
                 asksFor = i.getAction();
+                states.put(pkg, "Confirm on display");
+            } else if (status == PackageInstaller.STATUS_SUCCESS) {
+                states.put(pkg, "Installed");
+                if (!self && MUSIC_HUB.equals(pkg)) message = "Music Hub installed";
             } else if (status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_FAILURE_ABORTED) {
-                message = status == PackageInstaller.STATUS_FAILURE_STORAGE ? "Not enough free space. Remove an app or some files and try again" : self ? "This display didn't install the update. Get it from github.com/youknowom/car-launcher/releases" : "This display didn't install it. The page under How to connect has other ways";
+                states.put(pkg, "Install failed");
+                message = status == PackageInstaller.STATUS_FAILURE_STORAGE ? "Not enough free space. Remove an app or some files and try again" : "Android couldn't install it. Check install permission and whether this APK matches the app's signing key.";
+            } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+                states.put(pkg, "Cancelled");
             }
             Auto.changed();
         }
@@ -197,6 +276,7 @@ final class Install {
         /** Runs in the new version. Up to Android 9 another home screen may have come up while this one was being replaced. */
         private static void updated(Context c) {
             message = "Sarthi is now version " + version(c);
+            states.put(c.getPackageName(), "Up to date · v" + version(c));
             boolean asked = Store.prefs(c).getBoolean("updating", false);
             Store.prefs(c).edit().remove("updating").apply();
             if (asked && Build.VERSION.SDK_INT < 29) {

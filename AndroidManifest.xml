@@ -24,6 +24,7 @@
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" /></intent>
         <package android:name="fuellog.mileage" />
+        <package android:name="app.caros.music" />
         <package android:name="com.google.android.apps.maps" />
     </queries>
     <application android:label="Sarthi" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:theme="@style/Car" android:enableOnBackInvokedCallback="false">
