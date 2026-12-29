@@ -382,22 +382,26 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
         shortcuts.addView(row);
         col.addView(shortcuts);
 
-        TextView recentHead = label("Recently played", 23, tfBold, WHITE);
-        recentHead.setLetterSpacing(-0.025f);
-        recentHead.setPadding(0, dp(25), 0, dp(12));
-        col.addView(recentHead);
         List<Library.Song> recent = Library.recent(this, allSongs);
         if (recent.isEmpty()) {
             LinearLayout empty = new LinearLayout(this);
-            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER_VERTICAL);
             empty.setBackground(roundRect(CARD, dp(8), 0));
-            empty.setPadding(dp(18), dp(18), dp(18), dp(18));
-            empty.addView(label("Your listening history starts here", 16, tfBold, WHITE));
-            TextView hint = label("Add music to your device or connect a USB drive.", 13, tfMed, SOFT);
-            hint.setPadding(0, dp(6), 0, 0);
-            empty.addView(hint);
-            col.addView(empty);
+            empty.setPadding(dp(16), 0, dp(16), 0);
+            TextView message = label(allSongs.isEmpty()
+                    ? "No music yet · Add songs or connect USB."
+                    : "Nothing played recently · Play a song to see it here.", 14, tfMed, SOFT);
+            message.setSingleLine(true);
+            message.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            empty.addView(message, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+            emptyParams.topMargin = dp(25);
+            col.addView(empty, emptyParams);
         } else {
+            TextView recentHead = label("Recently played", 23, tfBold, WHITE);
+            recentHead.setLetterSpacing(-0.025f);
+            recentHead.setPadding(0, dp(25), 0, dp(12));
+            col.addView(recentHead);
             HorizontalScrollView hsv = new HorizontalScrollView(this);
             hsv.setHorizontalScrollBarEnabled(false);
             LinearLayout albums = new LinearLayout(this);
@@ -473,27 +477,6 @@ public class MusicHubActivity extends Activity implements MusicService.Listener 
         txt.addView(label(sub, 12, tfMed, SOFT));
         card.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        pressable(card, tap);
-        return card;
-    }
-
-    private View quickCard(String title, int iconRes, int accent, Runnable tap) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(roundRect(CARD, dp(10), 0));
-        card.setPadding(dp(10), dp(8), dp(10), dp(8));
-
-        FrameLayout badge = new FrameLayout(this);
-        badge.setBackground(roundRect(accent, dp(7), 0));
-        ImageView iv = new ImageView(this);
-        iv.setImageResource(iconRes);
-        badge.addView(iv, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
-        card.addView(badge, new LinearLayout.LayoutParams(dp(30), dp(30)));
-
-        TextView tv = label(title, 13, tfBold, WHITE);
-        tv.setPadding(dp(10), 0, 0, 0);
-        card.addView(tv);
         pressable(card, tap);
         return card;
     }

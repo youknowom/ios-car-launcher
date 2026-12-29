@@ -30,7 +30,6 @@ public class Preview {
         for (int i = 0; i < f.length; i += 2) Fuel.m.put((String) f[i], f[i + 1]);
         Media.on = true;
         DriveService.trip = new Logic.Trip();
-        DriveService.log = new Logic.DriveLog();
         DriveService.kmh = 0;
         weather(21, 0, 5000, 62, false);
         Home.on = true; Home.way = Home.LIST;
@@ -48,8 +47,8 @@ public class Preview {
         Weather.W = w;
     }
 
-    static void drive(double kmh, double km) {
-        for (int i = 0; i < 1500; i++) DriveService.trip.update(i * 1000L, kmh, km / 1500);
+    static void drive(double kmh) {
+        for (int i = 0; i < 1500; i++) DriveService.trip.update(i * 1000L, kmh);
         DriveService.kmh = kmh;
     }
 

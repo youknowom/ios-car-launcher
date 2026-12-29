@@ -1,4 +1,4 @@
-Car Home is a home screen for aftermarket Android car displays. It is under 1 MB and runs well on slow displays with little memory.
+Sarthi is a home screen for aftermarket Android car displays. The currently published launcher APK is 1.16 MB (1,156,781 bytes) and is designed for displays with limited memory.
 
 • Speed while driving, with an optional warning above a limit you choose
 • One tap to your maps app, Work and Home
@@ -11,10 +11,10 @@ Car Home is a home screen for aftermarket Android car displays. It is under 1 MB
 • An optional welcome message when the car starts
 • Wide and upright displays of any size
 
-You can use Car Home on its own. If you also install Fuel Log, it shows fuel left, mileage and monthly cost.
+You can use Sarthi on its own. If you also install Fuel Log, it shows fuel left, mileage and monthly cost.
 
-<b>Privacy:</b> no ads, accounts or tracking. If you allow location, your position, rounded to about 1 km, is sent to Open-Meteo to get the weather. Car Home contacts GitHub only when you tap Update Car Home, or Install for Open Headunit. Everything else stays on the display.
+<b>Privacy:</b> no ads, accounts, analytics or Sarthi-operated server. GPS powers live speed and day/night colours. Weather requests send your position rounded to about 1 km to Open-Meteo. Android's Geocoder provider may process coordinates when Sarthi looks up a street name. Android speech-recognition and text-to-speech providers handle voice commands and replies; whether they work offline depends on the installed provider and settings, and they may process audio or text online. GitHub is contacted only when you tap Update Sarthi or Install for Open Headunit.
 
-<b>Notification access</b> is optional. Android needs it to show and control what is playing. Car Home doesn't read your notifications.
+<b>Notification access</b> is optional. Sarthi uses music-session details, Google Maps navigation text and call-category notification titles, text and action buttons to provide music, ETA and call controls. Notification history is not saved.
 
-Car Home doesn't contain Android Auto. Open Headunit, a separate free app by André Rinas, shows it and needs an Android phone. Android Auto is a trademark of Google LLC, which neither made nor approved these apps. Speed and distance come from GPS, so trust your car's own instruments. Weather and air quality data by Open-Meteo.com, licence CC BY 4.0.
+Sarthi does not contain Android Auto. Open Headunit, a separate free app by André Rinas, shows it and needs an Android phone. Android Auto is a trademark of Google LLC, which neither made nor approved these apps. Speed comes from GPS, so trust your car's own speedometer. Weather and air quality data by Open-Meteo.com, licence CC BY 4.0.

@@ -64,46 +64,21 @@ public class LogicTest {
         assertFalse(Logic.isDay(ist(2026, 6, 21, 5, 16), 28.6, 77.2)); assertTrue(Logic.isDay(ist(2026, 6, 21, 5, 32), 28.6, 77.2));
         assertTrue(Logic.isDay(ist(2026, 6, 21, 19, 14), 28.6, 77.2)); assertFalse(Logic.isDay(ist(2026, 6, 21, 19, 30), 28.6, 77.2));
     }
-    @Test public void kilometresSinceARefuel() {
-        Logic.DriveLog l = new Logic.DriveLog();
-        assertEquals(0, l.since(0), 0);
-        for (int i = 1; i <= 1000; i++) l.add(i * 1000L, 0.05);           // 50 km
-        assertEquals(50, l.since(0), 1e-6);
-        assertEquals(25, l.since(500_000), 2.1);
-        assertEquals(0, l.since(2_000_000), 2.1);
-        Logic.DriveLog back = Logic.DriveLog.parse(l.save());
-        assertEquals(l.total, back.total, 0.001); assertEquals(l.since(500_000), back.since(500_000), 0.002);
-        back.forgetBefore(500_000);
-        assertTrue(back.size() < l.size()); assertEquals(l.since(500_000), back.since(500_000), 0.002);
-    }
-    @Test public void driveLogSurvivesBadData() {
-        assertEquals(0, Logic.DriveLog.parse("").total, 0);
-        assertEquals(12.5, Logic.DriveLog.parse("12.5;1000:x").total, 0);
-        Logic.DriveLog l = new Logic.DriveLog(); l.add(5_000_000, 3); l.add(1_000, 3);   // clock jumped back
-        assertEquals(6, l.total, 0); assertEquals(6, l.since(0), 0);
-    }
     @Test public void tripStartsStopsAndSurvivesAJam() {
         Logic.Trip t = new Logic.Trip(); long n = 0;
-        assertFalse("one odd reading is not driving", t.update(n += 1000, 30, 0)); assertFalse(t.update(n += 1000, 0, 0));
-        t.update(n += 1000, 20, 0.005); assertTrue(t.update(n += 1000, 20, 0.005)); assertEquals(Logic.Trip.DRIVE, t.mode);
-        for (int i = 0; i < 600; i++) t.update(n += 1000, 36, 0.01);
-        assertEquals(6, t.km, 0.02); assertEquals(10, t.minutes());
-        for (int i = 0; i < 59; i++) t.update(n += 1000, 0, 0);
+        assertFalse("one odd reading is not driving", t.update(n += 1000, 30)); assertFalse(t.update(n += 1000, 0));
+        t.update(n += 1000, 20); assertTrue(t.update(n += 1000, 20)); assertEquals(Logic.Trip.DRIVE, t.mode);
+        for (int i = 0; i < 600; i++) t.update(n += 1000, 36);
+        assertEquals(10, t.minutes());
+        for (int i = 0; i < 59; i++) t.update(n += 1000, 0);
         assertEquals("a short stop is still driving", Logic.Trip.DRIVE, t.mode);
-        t.update(n += 1000, 0, 0); t.update(n += 1000, 0, 0); assertEquals(Logic.Trip.PARKED, t.mode); assertEquals(10, t.minutes());
-        for (int i = 0; i < 300; i++) t.update(n += 1000, 0, 0);
-        t.update(n += 1000, 20, 0); t.update(n += 1000, 20, 0); assertEquals("five minutes in a jam: same trip", 6, t.km, 0.02);
-        for (int i = 0; i < 700; i++) t.update(n += 1000, 0, 0);
-        t.update(n += 1000, 20, 0); t.update(n += 1000, 20, 0); assertEquals("after a long stop: new trip", 0, t.km, 0.001);
-        for (int i = 0; i < 100; i++) t.update(n += 1000, -1, 0);
+        t.update(n += 1000, 0); t.update(n += 1000, 0); assertEquals(Logic.Trip.PARKED, t.mode); assertEquals(10, t.minutes());
+        for (int i = 0; i < 300; i++) t.update(n += 1000, 0);
+        t.update(n += 1000, 20); t.update(n += 1000, 20); assertEquals("five minutes in a jam: same trip", Logic.Trip.DRIVE, t.mode);
+        for (int i = 0; i < 700; i++) t.update(n += 1000, 0);
+        t.update(n += 1000, 20); t.update(n += 1000, 20); assertEquals("after a long stop: new trip", Logic.Trip.DRIVE, t.mode);
+        for (int i = 0; i < 100; i++) t.update(n += 1000, -1);
         assertEquals("no signal in an underpass", Logic.Trip.DRIVE, t.mode);
-    }
-    @Test public void distanceIgnoresDriftAndJumps() {
-        assertEquals(0.01, Logic.kmBetween(1, 9, true, 10, 5), 1e-9);
-        assertEquals(0, Logic.kmBetween(1, 3, true, 0.5, 5), 0);
-        assertEquals(0.6, Logic.kmBetween(60, 600, true, 10, 10), 1e-9);
-        assertEquals("a jump", 0, Logic.kmBetween(10, 5000, false, 0, 10), 0);
-        assertEquals(0, Logic.kmBetween(-1, 100, true, 10, 5), 0);
     }
     @Test public void meter() {
         for (int r = 0; r < 5; r++) { assertEquals(0, Logic.lit(0, r)); assertEquals(84, Logic.lit(1, r)); assertEquals(84, Logic.lit(1.4, r)); assertTrue(Logic.lit(0.01, r) >= 1); }

@@ -220,18 +220,14 @@ final class Library {
     static List<Song> recent(Context c, List<Song> songs) {
         String raw = prefs(c).getString("recent", "");
         List<Song> out = new ArrayList<>();
-        if (!raw.isEmpty()) {
-            for (String idStr : raw.split(",")) {
-                for (Song s : songs) {
-                    if (String.valueOf(s.id).equals(idStr)) {
-                        out.add(s);
-                        break;
-                    }
+        if (raw.isEmpty()) return out;
+        for (String idStr : raw.split(",")) {
+            for (Song s : songs) {
+                if (String.valueOf(s.id).equals(idStr)) {
+                    out.add(s);
+                    break;
                 }
             }
-        }
-        if (out.isEmpty()) {
-            for (int i = 0; i < Math.min(songs.size(), 6); i++) out.add(songs.get(i));
         }
         return out;
     }

@@ -6,7 +6,6 @@ import java.io.OutputStream;
 import java.math.BigInteger;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntConsumer;
@@ -216,80 +215,23 @@ final class Logic {
         return Math.toDegrees(Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(hour))) > -0.833;
     }
 
-    // ---- Kilometres driven, remembered with their time so fuel used since any refuel can be worked out ----
-    static final class DriveLog {
-        private final List<long[]> times = new ArrayList<>();
-        private final List<Double> totals = new ArrayList<>();
-        double total;
-
-        static DriveLog parse(String saved) {
-            DriveLog l = new DriveLog();
-            try {
-                for (String part : saved.split(";")) {
-                    if (part.isEmpty()) continue;
-                    int i = part.indexOf(':');
-                    if (i < 0) l.total = Double.parseDouble(part);
-                    else l.mark(Long.parseLong(part.substring(0, i)), Double.parseDouble(part.substring(i + 1)));
-                }
-            } catch (NumberFormatException e) { /* Keep what was readable. */ }
-            if (!l.totals.isEmpty()) l.total = Math.max(l.total, l.totals.get(l.totals.size() - 1));
-            return l;
-        }
-
-        String save() {
-            StringBuilder b = new StringBuilder(String.format(Locale.ROOT, "%.3f", total));
-            for (int i = 0; i < times.size(); i++) b.append(String.format(Locale.ROOT, ";%d:%.3f", times.get(i)[0], totals.get(i)));
-            return b.toString();
-        }
-
-        void add(long time, double km) {
-            if (times.isEmpty()) mark(time, total);
-            total += km;
-            if (total - totals.get(totals.size() - 1) >= 2) mark(time, total);
-        }
-
-        /** A new time earlier than the last one means the clock moved back; the kilometres still count. */
-        private void mark(long time, double at) {
-            if (!times.isEmpty()) time = Math.max(time, times.get(times.size() - 1)[0]);
-            times.add(new long[] {time});
-            totals.add(at);
-        }
-
-        double since(long asOf) {
-            if (times.isEmpty()) return 0;
-            int i = times.size() - 1;
-            while (i >= 0 && times.get(i)[0] > asOf) i--;
-            if (i < 0) return total - totals.get(0);
-            return total - totals.get(i);
-        }
-
-        /** Forgets the detail from before the last refuel, which is never needed again. */
-        void forgetBefore(long asOf) {
-            while (times.size() > 1 && (times.get(1)[0] <= asOf || times.size() > 3000)) { times.remove(0); totals.remove(0); }
-        }
-
-        int size() { return times.size(); }
-    }
-
     // ---- Driving, or parked ----
     static final class Trip {
         static final int READY = 0, DRIVE = 1, PARKED = 2;
         int mode = READY;
-        double km;
         private long started, still = -1, parked, last;
         private int fast;
 
         /** Times are milliseconds since the display started. kmh is below 0 when there is no satellite signal. Returns true on a change. */
-        boolean update(long now, double kmh, double addKm) {
+        boolean update(long now, double kmh) {
             int before = mode;
             last = now;
             fast = kmh > 8 ? fast + 1 : 0;
             if (fast >= 2 && mode != DRIVE) {
                 // A long red light or jam is still the same trip.
-                if (mode == READY || now - parked > 10 * 60000L) { km = 0; started = now; }
+                if (mode == READY || now - parked > 10 * 60000L) started = now;
                 mode = DRIVE;
             }
-            km += addKm;
             if (mode == DRIVE) {
                 if (kmh >= 3) still = -1;
                 else if (still < 0) still = now;
@@ -300,14 +242,6 @@ final class Logic {
         }
 
         long minutes() { return mode == READY ? 0 : Math.max(1, Math.round(((mode == DRIVE ? last : parked) - started) / 60000.0)); }
-    }
-
-    /** Kilometres between two position reports. Ignores the small drift GPS shows while standing still. */
-    static double kmBetween(double seconds, double metres, boolean hasSpeed, double metresPerSecond, double accuracy) {
-        if (seconds <= 0 || seconds > 1800) return 0;
-        if (hasSpeed && seconds <= 5) return metresPerSecond < 0.8 ? 0 : metresPerSecond * seconds / 1000;
-        // After a gap such as an underpass, use the straight line, if it is believable.
-        return accuracy < 50 && metres > 50 && metres / seconds < 45 ? metres / 1000 : 0;
     }
 
     // ---- Downloads ----

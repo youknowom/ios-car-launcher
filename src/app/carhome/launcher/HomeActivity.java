@@ -75,7 +75,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     private final View[] pageDots = new View[2];
     private TextView dockTime, dockDate;
     private TextView range, rangeText, song, songState, songEyebrow, aqi, aqiWord, wxTitle, wxText, muteText, muteText2;
-    private final TextView[] stat = new TextView[3], statText = new TextView[3];
     private ImageView prev, play, next, musicArt, musicBgArt, muteIcon, muteIcon2, appsIcon;
     private FrameLayout musicArtWrap;
     private String lastSplitKey = "";
@@ -117,11 +116,10 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     private long lastTouch;
 
     private Media media;
-    private Fuel fuel;
     private Weather weather;
     private boolean fuelLog;
-    private boolean visible, fetching, reading, muted, showHidden, entered;
-    private long nextWeather, fuelRead, asked;
+    private boolean visible, fetching, muted, showHidden, entered;
+    private long nextWeather, asked;
     private static final int SARTHI_MIC = 20, SARTHI_CONTACTS = 21;
     private String pendingSarthi = "";
     private SarthiPill sarthiPill;
@@ -129,6 +127,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     // ---- Life ----
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Store.prefs(this).edit().remove("km").apply();
         bold = font("inter_semibold.ttf", "sans-serif-medium");
         medium = font("inter_medium.ttf", "sans-serif-medium");
         figures = font("inter_semibold.ttf", "sans-serif-medium");
@@ -138,10 +137,8 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         NavigationFeed.add(navigationChanged);
         CallFeed.add(callChanged);
         SarthiService.attach(this);
-        fuel = Fuel.saved(this);
         fuelLog = Fuel.installed(this);
         weather = Weather.saved(this);
-        DriveService.log(this);
         Auto.listen(this);
         frame = new FrameLayout(this);
         frame.setBackgroundColor(Color.BLACK);
@@ -203,8 +200,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         if (Auto.NAME.equals(sheetName)) openAuto();
         showAuto();
         Auto.check(this);
-        if (fuelLog && SystemClock.elapsedRealtime() > fuelRead) readFuel();
-        if (!fuelLog) DriveService.log(this).forgetBefore(Store.now() - 40 * 86400000L);
         main.removeCallbacks(everySecond);
         main.post(everySecond);
     }
@@ -304,23 +299,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     private boolean musicPlayingNow() {
         MediaController m = media != null && media.allowed ? media.current() : null;
         return !muted && (m != null ? Media.playing(m) : getSystemService(AudioManager.class).isMusicActive());
-    }
-
-    // ---- Background work ----
-    private void readFuel() {
-        if (reading) return;
-        reading = true;
-        background.execute(() -> {
-            Fuel f = Fuel.read(getApplicationContext());
-            main.post(() -> {
-                reading = false;
-                fuelRead = SystemClock.elapsedRealtime() + (f == null ? 0 : 30 * 60000);
-                if (f == null) return;
-                fuel = f;
-                if (f.has("as_of")) DriveService.log(this).forgetBefore(f.time("as_of"));
-                showCar();
-            });
-        });
     }
 
     private void fetchWeather() {
@@ -440,8 +418,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
 
     private static void set(TextView t, String s) { if (!TextUtils.equals(t.getText(), s)) t.setText(s); }
 
-    private static void tint(ImageView i, int colour) { /* Squircle icons keep their own iOS-style colours. */ }
-
     // ---- The screen ----
     /** Draws everything again in new colours or units, keeping an open sheet open. */
     private void rebuild() {
@@ -548,7 +524,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         musicBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[] {0xFF2B1C42, 0xFF5A1F52, 0xFF251A3B, 0xFF141225});
         musicBg.setCornerRadius(px(26));
-        musicBg.setStroke(Math.max(1, Math.round(layoutScale)), 0x38FFFFFF);
         music.setBackground(musicBg);
         music.setClipToOutline(true);
 
@@ -596,8 +571,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         elapsed = text(music, "0:00", 26, 170, 110, 22, 14, medium, 0xCCFFFFFF, Gravity.START);
         remaining = text(music, "--:--", mw - 136, 170, 110, 22, 14, medium, 0xCCFFFFFF, Gravity.END);
 
-        GradientDrawable sideBtnBg = rounded(0x28FFFFFF, 20);
-        sideBtnBg.setStroke(Math.max(1, px(1)), 0x26FFFFFF);
+        GradientDrawable sideBtnBg = rounded(0x1EFFFFFF, 22);
         FrameLayout prevBtn = button(music, "Previous song", 82, 204, 68, 68, () -> key(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
         prevBtn.setBackground(sideBtnBg);
         prev = icon(prevBtn, R.drawable.ic_glyph_prev, 18, 18, 32, Color.WHITE);
@@ -613,8 +587,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         play.setImageTintList(ColorStateList.valueOf(0xFF14161F));
         play.setScaleType(ImageView.ScaleType.FIT_CENTER);
         put(playBtn, play, 25, 23, 36, 40);
-        GradientDrawable sideBtnBg2 = rounded(0x28FFFFFF, 20);
-        sideBtnBg2.setStroke(Math.max(1, px(1)), 0x26FFFFFF);
+        GradientDrawable sideBtnBg2 = rounded(0x1EFFFFFF, 22);
         FrameLayout nextBtn = button(music, "Next song", mw - 150, 204, 68, 68, () -> key(KeyEvent.KEYCODE_MEDIA_NEXT));
         nextBtn.setBackground(sideBtnBg2);
         next = icon(nextBtn, R.drawable.ic_glyph_next, 18, 18, 32, Color.WHITE);
@@ -637,7 +610,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         rangeText = text(car, "", 363, 148, 404, 34, 23, medium, 0xCCDFE4F5, Gravity.CENTER);
         range.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         rangeText.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        for (int i = 0; i < 3; i++) { stat[i] = null; statText[i] = null; }
         button(car, "Open clock", 363, 0, 404, ch, () -> { if (fuelLog) openFuel("dashboard"); else openClock(); });
 
         int mutw = 315, muth = 246;
@@ -721,13 +693,13 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         navigate.setBackground(rounded(0xFF0786F9, 31));
         text(navigate, "Navigate", 4, 0, 284, 62, 21, bold, Color.WHITE, Gravity.CENTER);
 
-        int sw = 268;
+        FrameLayout appsCard = glassPanel(page2, 0, 360, pw, 195, 26, p.glass);
+        finishDarkPanel(appsCard);
+        int slotW = pw / 4;
         String[] names = {"Radio", p.light ? "Dark" : "Light", "Settings", "Mute"};
         int[] icons = {R.drawable.ic_dash_radio, p.light ? R.drawable.ic_dash_dark : R.drawable.ic_dash_light,
                 R.drawable.ic_dash_settings, R.drawable.ic_dash_mute};
         for (int i = 0; i < 4; i++) {
-            FrameLayout card = glassPanel(page2, i * (sw + 14), 360, sw, 195, 26, p.glass);
-            finishDarkPanel(card);
             final int action = i;
             Runnable tap = () -> {
                 if (action == 0) openRadioShortcut();
@@ -739,11 +711,11 @@ public class HomeActivity extends Activity implements SarthiService.Host {
                 } else if (action == 2) { Install.newest = false; openSettings(); }
                 else mute();
             };
-            FrameLayout b = button(card, names[i], 0, 0, sw, 195, tap);
-            ImageView image = icon(b, icons[i], (sw - 80) / 2, 26, 80, p.accent);
-            TextView label = text(b, names[i], 8, 119, sw - 16, 42, 24, bold, p.ink, Gravity.CENTER);
+            FrameLayout b = button(appsCard, names[i], i * slotW, 0, slotW, 195, tap);
+            ImageView image = icon(b, icons[i], (slotW - 80) / 2, 26, 80, p.accent);
+            TextView label = text(b, names[i], 8, 119, slotW - 16, 42, 24, bold, p.ink, Gravity.CENTER);
             if (i == 0) b.setOnLongClickListener(v -> { chooseButton(Apps.THIRD, "Radio"); return true; });
-            if (i == 3) { muteTile2 = card; muteIcon2 = image; muteText2 = label; }
+            if (i == 3) { muteTile2 = b; muteIcon2 = image; muteText2 = label; }
         }
 
         // Centered tappable page indicator dots (â— â—‹).
@@ -852,29 +824,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         b.setOnLongClickListener(v -> { chooseButton(slot, name); return true; });
     }
 
-    private void pageShortcut(ViewGroup in, int n, int sw, String name, int iconRes, Runnable tap) {
-        FrameLayout b = button(in, name, n * sw, 0, sw, 190, tap);
-        icon(b, iconRes, (sw - 68) / 2, 40, 68, p.accent);
-        text(b, name, 8, 120, sw - 16, 36, 22, bold, p.ink, Gravity.CENTER);
-    }
-
-    private void pageAppShortcut(ViewGroup in, int n, int sw, int slot, String name, int iconRes) {
-        String chosen = Store.prefs(this).getString("button " + slot, null), label = name;
-        Drawable own = null;
-        if (chosen != null && chosen.equals(Apps.button(this, slot))) {
-            try {
-                android.content.pm.ActivityInfo a = getPackageManager().getActivityInfo(ComponentName.unflattenFromString(chosen), 0);
-                label = slot == Apps.MUSIC ? "Music" : a.loadLabel(getPackageManager()).toString();
-                own = slot == Apps.MUSIC ? null : a.loadIcon(getPackageManager());
-            } catch (PackageManager.NameNotFoundException ignored) {}
-        }
-        FrameLayout b = button(in, label, n * sw, 0, sw, 190, () -> openButton(slot, name));
-        ImageView i = icon(b, iconRes, (sw - 68) / 2, 40, 68, p.accent);
-        if (own != null) { i.setImageTintList(null); i.setImageBitmap(squircleIcon(own, px(68))); }
-        text(b, label, 8, 120, sw - 16, 36, 22, bold, p.ink, Gravity.CENTER);
-        b.setOnLongClickListener(v -> { chooseButton(slot, name); return true; });
-    }
-
     /** Clips any third-party app icon into the exact same continuous-curvature squircle as our own icons. */
     private static Bitmap squircleIcon(Drawable d, int size) {
         int s = Math.max(24, size);
@@ -899,20 +848,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         return bm;
     }
 
-    private View placeChip(ViewGroup in, String name, int x, int y, int w, int h, boolean primary) {
-        FrameLayout chip = glassPanel(in, x, y, w, h, 24, primary ? p.accent : p.glassAlt);
-        FrameLayout b = button(chip, name, 0, 0, w, h, () -> {
-            String to = Store.prefs(this).getString("place " + name, null);
-            if (to == null) choosePlace(name);
-            else map(Apps.directions(this, to), to);
-        });
-        b.setOnLongClickListener(v -> { choosePlace(name); return true; });
-        boolean saved = Store.prefs(this).contains("place " + name);
-        String label = saved ? name : "Set " + name;
-        text(b, label, 12, 0, w - 24, h, 26, bold, primary ? Color.WHITE : p.ink, Gravity.CENTER);
-        return chip;
-    }
-
     private void updateDots(int current) {
         if (pageIndicator != null) pageIndicator.setContentDescription("Page " + (current + 1) + " of 2. Switch page");
         for (int i = 0; i < 2; i++) {
@@ -929,15 +864,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
             pageDots[i].setLayoutParams(lp);
         }
         if (gauge != null) gauge.setPaused(current != 0 || clockOverlay != null || !visible);
-    }
-
-    /** Half of the space Map has when it is alone. Returns the lower line. */
-    private TextView half(ViewGroup in, int n, String name, String sub, int icon, Runnable tap) {
-        int w = grid.at[Logic.MAP][2] / 2, h = grid.at[Logic.MAP][3] - 96, y = (h - 126) / 2;
-        FrameLayout b = button(in, name, n * w, 0, w, h, tap);
-        icon(b, icon, (w - 58) / 2, y, 58, p.accent);
-        text(b, name, 4, y + 64, w - 8, 34, 28, bold, p.ink, Gravity.CENTER);
-        return text(b, sub, 4, y + 99, w - 8, 27, 21, medium, p.soft, Gravity.CENTER);
     }
 
     private ImageView shortcut(ViewGroup in, int n, String name, int icon, Runnable tap) {
@@ -1021,12 +947,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
             set(dockTime, time);
             set(dockDate, clockOk ? nowDt.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)) : "");
         }
-        long midnight = nowDt.toLocalDate().atStartOfDay(nowDt.getZone()).toInstant().toEpochMilli();
-        Logic.DriveLog log = DriveService.log(this);
-        stats(Math.round(Logic.dist(log.since(midnight))) + " " + Logic.distUnit(), "today",
-              Math.round(Logic.dist(log.since(midnight - 6 * 86400000L))) + " " + Logic.distUnit(), "last 7 days",
-              Math.round(Logic.dist(log.total)) + " " + Logic.distUnit(), "since installed");
-
         long timer = Store.prefs(this).getLong("parked", 0);
         long parkedElapsed = Store.prefs(this).getLong("parked_elapsed", 0);
         if (drive && (timer != 0 || parkedElapsed != 0)) {
@@ -1057,17 +977,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     private void resetParking() {
         Store.prefs(this).edit().remove("parked").remove("parked_elapsed").apply();
         showCar();
-    }
-
-    private void stats(String... s) {
-        for (int i = 0; i < 3; i++) {
-            if (stat[i] == null || statText[i] == null) continue;
-            if (!TextUtils.equals(stat[i].getText(), s[i * 2])) {
-                stat[i].setText(s[i * 2]);
-                stat[i].setTextSize(TypedValue.COMPLEX_UNIT_PX, px(s[i * 2].length() > 8 ? 26 : 32)); // Large amounts of money.
-            }
-            set(statText[i], s[i * 2 + 1]);
-        }
     }
 
     private int drawable(String icon) { return getResources().getIdentifier("ic_" + icon, "drawable", getPackageName()); }
@@ -1146,15 +1055,19 @@ public class HomeActivity extends Activity implements SarthiService.Host {
             setArtwork(musicArt, cleanArt, 18);
             if (!key.equals(lastArtKey)) {
                 lastArtKey = key;
-                lastArtColor = cleanArt != null ? sampleColor(cleanArt, 0xFF3E2252) : 0xFF3E2252;
+                lastArtColor = cleanArt != null ? moodColor(cleanArt, 0xFF4A2C7A) : 0xFF4A2C7A;
             }
-            applyMusicSplitArt(cleanArt, cleanArt != null ? key : "");
+            applyMusicSplitArt(null, "");
         }
         if (key.isEmpty()) {
             musicBg.setColors(new int[] {0xFF2B1C42, 0xFF5A1F52, 0xFF251A3B, 0xFF141225});
         } else {
-            int dark = blend(lastArtColor, 0xFF0E0C16, .80f);
-            musicBg.setColors(new int[] { dark, blend(lastArtColor, 0xFF1C1426, .68f), 0xFF110E1A, 0xFF0C0B13 });
+            musicBg.setColors(new int[] {
+                blend(lastArtColor, 0xFF000000, 0.20f),
+                blend(lastArtColor, 0xFF0E0C16, 0.46f),
+                blend(lastArtColor, 0xFF0C0B14, 0.70f),
+                0xFF0D0C16
+            });
         }
         updateProgress();
         musicHeader.setContentDescription(media.allowed ? "Music. " + song.getText() + ". " + songState.getText() + ". Open player"
@@ -1273,9 +1186,13 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     private void setArtwork(ImageView view, Bitmap art, int radius) {
         if (view == musicArt && view.getParent() instanceof FrameLayout) {
             FrameLayout wrap = (FrameLayout) view.getParent();
-            wrap.setBackground(art == null ? null : rounded(0xFF522B65, radius));
+            // Natural soft drop shadow only — NO purple ring, NO neon halo/border!
+            GradientDrawable shadowBase = new GradientDrawable();
+            shadowBase.setColor(art == null ? Color.TRANSPARENT : 0xFF141418);
+            shadowBase.setCornerRadius(px(radius));
+            wrap.setBackground(art == null ? null : shadowBase);
             wrap.setClipToOutline(art != null);
-            wrap.setElevation(art == null ? 0 : px(4));
+            wrap.setElevation(art == null ? 0 : px(10));
         }
         if (art == null) {
             view.setClipToOutline(false);
@@ -1327,8 +1244,8 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         ((View) muteText.getParent()).setContentDescription(muted ? "Unmute" : "Mute");
         muteIcon.setImageResource(muted ? R.drawable.ic_muted : R.drawable.ic_sound);
         if (muteTile2 != null) {
-            if (muted) muteTile2.setBackground(rounded(p.alert, 26));
-            else finishDarkPanel((FrameLayout) muteTile2);
+            if (muted) muteTile2.setBackground(rounded(p.alert, 24));
+            else muteTile2.setBackground(null);
             muteText2.setTextColor(ink);
             set(muteText2, muted ? "Unmute" : "Mute");
             muteIcon2.setImageResource(muted ? R.drawable.ic_muted : R.drawable.ic_dash_mute);
@@ -1460,7 +1377,6 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     }
 
     private void openFuel(String page) {
-        fuelRead = 0; // Something may have been added, so ask again on the way back.
         Intent i = new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(Apps.FUEL, "app.fuellog.MainActivity")).putExtra("dark", !p.light);
         if (page != null) i.putExtra("open", page);
         if (!go(i)) say("Fuel log isn't installed");
@@ -1874,9 +1790,14 @@ public class HomeActivity extends Activity implements SarthiService.Host {
                 case HOME: case WORK: case NAV: {
                     String to = c.kind == SarthiCommand.Kind.NAV ? c.value :
                             Store.prefs(this).getString("place " + (c.kind == SarthiCommand.Kind.HOME ? "Home" : "Work"), "");
-                    if (to.isEmpty() || !Apps.installed(this, Apps.GOOGLE_MAPS)) return false;
-                    return go(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=" + android.net.Uri.encode(to)))
-                            .setPackage(Apps.GOOGLE_MAPS));
+                    if (to.isEmpty()) return false;
+                    String selected = Apps.maps(this);
+                    if (go(Apps.directions(this, to))) return true;
+                    if (!Apps.GOOGLE_MAPS.equals(selected) && Apps.installed(this, Apps.GOOGLE_MAPS)
+                            && go(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=" + android.net.Uri.encode(to)))
+                                    .setPackage(Apps.GOOGLE_MAPS))) return true;
+                    if (selected != null && go(Apps.place(to).setPackage(selected))) return true;
+                    return go(Apps.place(to));
                 }
                 case PLAY: {
                     MediaController m = media.allowed ? media.current() : null;
@@ -1943,11 +1864,11 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         scroll.setTag("list");
         scroll.addView(list);
         settingY = 0;
-        setting(list, "Location", "Precise for speed, distance and weather", located() ? "On" : locationAllowed() ? "Precise" : "Allow", () -> {
+        setting(list, "Location", "GPS speed, weather and nearby street names", located() ? "On" : locationAllowed() ? "Precise" : "Allow", () -> {
             asked = SystemClock.elapsedRealtime();
             if (!located()) requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION);
         });
-        setting(list, "Music and navigation", "Notification access for songs and Maps ETA", media.allowed ? "On" : "Allow", this::allowSongs);
+        setting(list, "Music and navigation", "Notification access for music, Maps ETA and call alerts", media.allowed ? "On" : "Allow", this::allowSongs);
         boolean isHome = Home.on(this);
         setting(list, "Home screen", "Open Sarthi when the display starts", isHome ? "On" : "Choose", () -> { if (!isHome) offerHome(); else if (!Home.page(this)) say(NO_PAGE); });
         setting(list, Auto.NAME, "Maps, music and calls from an Android phone", Auto.on(this) ? "On" : "Set up", this::openAuto);
@@ -2160,18 +2081,28 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         FrameLayout s = openSheet("About and privacy");
         int w = grid.at[Logic.SHEET][2];
         String[] lines = {
-            "Sarthi has no account, no ads and no tracking. Your trips, places and settings stay on this display.",
-            "For weather, your position to about 1 km goes to Open-Meteo.com.",
-            "Work, Home and nearby places open in your maps app, which then knows where you go.",
-            "Only Update and Install contact GitHub, when you tap them.",
-            "Notification access provides song details and Google Maps navigation text. Navigation text stays in memory.",
+            "Sarthi has no accounts, ads, analytics, crash reports or Sarthi server. Places and settings stay on this display.",
+            "GPS powers speed and day/night colours. Weather sends location rounded to about 1 km to Open-Meteo; Android Geocoder may process coordinates for street names.",
+            "With wake word enabled, local matching stores acoustic features, not raw recordings. Android speech and text-to-speech providers may process voice or text online, depending on their settings.",
+            "Notification access reads music details, Google Maps navigation text and call titles, text and actions for the call banner. Notification history is not saved.",
+            "Your selected maps app receives destinations you open. GitHub is contacted only when you tap Update or Install.",
             "Weather and air quality data by Open-Meteo.com, licence CC BY 4.0.",
             "Speed comes from GPS. Trust your car's own speedometer.",
             "Open Headunit, by Andr\u00e9 Rinas (AGPL-3.0), shows Android Auto. Google made or approved neither app.",
         };
-        TextView t = text(s, TextUtils.join("\n\n", lines), 32, 120, w - 64, grid.at[Logic.SHEET][3] - 140, 23, medium, p.ink, Gravity.START);
-        t.setSingleLine(false);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setVerticalScrollBarEnabled(true);
+        put(s, scroll, 32, 120, w - 64, grid.at[Logic.SHEET][3] - 140);
+        TextView t = new TextView(this);
+        t.setText(TextUtils.join("\n\n", lines));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(23));
+        t.setTypeface(medium);
+        t.setTextColor(p.ink);
+        t.setIncludeFontPadding(false);
+        t.setLineSpacing(px(4), 1f);
         t.setGravity(Gravity.TOP | Gravity.START);
+        scroll.addView(t, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     // ---- The driver's own picture and sound, copied into this app so the original can be moved ----
@@ -2407,26 +2338,23 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         }
     }
 
-    // ---- Soft atmospheric album-art background echo (thumbnail always stays crisp on left) ----
+    private int moodColor(Bitmap bm, int fallback) {
+        int raw = sampleColor(bm, fallback);
+        float[] hsv = new float[3];
+        Color.colorToHSV(raw, hsv);
+        hsv[1] = Math.min(0.76f, Math.max(0.32f, hsv[1] * 1.25f));
+        hsv[2] = Math.min(0.68f, Math.max(0.32f, hsv[2] * 0.95f));
+        return Color.HSVToColor(hsv);
+    }
+
+    // ---- Lightweight ambient wash only (zero bitmap blur, 1 GB RAM safe) ----
     private void applyMusicSplitArt(Bitmap art, String splitKey) {
-        if (musicBgArt == null || musicArtWrap == null) return;
-        boolean hasArt = art != null && !art.isRecycled();
-        if (!hasArt) {
-            if (!lastSplitKey.isEmpty()) {
-                lastSplitKey = "";
-                musicBgArt.setImageDrawable(null);
-                musicBgArt.setVisibility(View.GONE);
-            }
-            return;
+        if (musicBgArt == null) return;
+        if (!lastSplitKey.isEmpty() || musicBgArt.getVisibility() != View.GONE) {
+            lastSplitKey = "";
+            musicBgArt.setImageDrawable(null);
+            musicBgArt.setVisibility(View.GONE);
         }
-        if (splitKey.equals(lastSplitKey)) return;
-        lastSplitKey = splitKey;
-        int darkBase = blend(lastArtColor, 0xFF0E0C16, 0.80f);
-        Bitmap split = buildSplitCover(art, darkBase, 471, 295);
-        musicBgArt.setImageBitmap(split);
-        musicBgArt.setVisibility(View.VISIBLE);
-        musicBgArt.setAlpha(0f);
-        musicBgArt.animate().alpha(1f).setDuration(260).start();
     }
 
     private static Bitmap buildSplitCover(Bitmap raw, int baseColor, int w, int h) {
