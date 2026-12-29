@@ -76,24 +76,32 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     private TextView dockTime, dockDate;
     private TextView range, rangeText, song, songState, songEyebrow, aqi, aqiWord, wxTitle, wxText, muteText, muteText2;
     private final TextView[] stat = new TextView[3], statText = new TextView[3];
-    private ImageView prev, play, next, musicArt, muteIcon, muteIcon2, appsIcon;
+    private ImageView prev, play, next, musicArt, musicBgArt, muteIcon, muteIcon2, appsIcon;
+    private FrameLayout musicArtWrap;
+    private String lastSplitKey = "";
     private WeatherGlyph wxIcon;
     private final WeatherGlyph[] hourIcon = new WeatherGlyph[5];
     private final TextView[] hourTime = new TextView[5], hourTemp = new TextView[5];
     private final View[] hourDividers = new View[5];
     private TextView wxEmptyHint;
     private TextView wxLocation, wxDetails, wxHighLow, elapsed, remaining, parkingTime, parkingAction, parkingNote;
-    private View musicFill, appsGlow, musicGlow, musicHeader, parkingStart;
+    private View musicFill, musicKnob, appsGlow, musicGlow, musicHeader, parkingStart;
     private GradientDrawable musicBg, wxBg, aqiBarFill;
     private View aqiBar, muteTile2;
     private String lastArtKey = "";
     private int lastArtColor;
     private TextView appsText, autoText, autoValue, launcherUpdateValue, musicUpdateValue, installPermissionValue;
     private TextView mapTitle, mapSub, mapTurn, mapTurnDistance;
-    private View mapPrompt, mapAuto, mapWork, mapHome;
-    private FrameLayout mapHit;
+    private View mapPrompt, mapAuto, mapWork, mapHome, mapProgTrack, mapProgFill;
+    private TurnArrowView mapTurnArrow;
+    private FrameLayout mapHit, callBanner;
     private MapArt mapArt;
     private final Runnable navigationChanged = this::showNavigation;
+    private final Runnable callChanged = this::showCallBanner;
+    private String lastStreet = "";
+    private long lastStreetAt;
+    private double lastStreetLat = Double.NaN, lastStreetLon = Double.NaN;
+    private boolean streetFetching;
     private String autoName;
     private View weatherTile, muteTile;
     private FrameLayout sheet;
@@ -128,6 +136,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         Logic.h24 = android.text.format.DateFormat.is24HourFormat(this);
         media = new Media(this, this::mediaChanged);
         NavigationFeed.add(navigationChanged);
+        CallFeed.add(callChanged);
         SarthiService.attach(this);
         fuel = Fuel.saved(this);
         fuelLog = Fuel.installed(this);
@@ -213,6 +222,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
 
     @Override protected void onDestroy() {
         NavigationFeed.remove(navigationChanged);
+        CallFeed.remove(callChanged);
         SarthiService.detach(this);
         if (muted) muted(false);
         getSystemService(AudioManager.class).abandonAudioFocus(focus);
@@ -275,6 +285,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
             if ("Updates".equals(sheetName)) showUpdateValues();
             long t = SystemClock.elapsedRealtime();
             if (t > nextWeather && !fetching) fetchWeather();
+            if (locationAllowed() && !streetFetching && NavigationFeed.state() == null) maybeFetchStreet();
             // Auto-wake / auto-show idle clock screen.
             boolean drivingNow = DriveService.trip.mode == Logic.Trip.DRIVE;
             int audioMode = getSystemService(AudioManager.class).getMode();
@@ -502,75 +513,111 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         mapArt = put(nav, new MapArt(this, p.light), 0, 0, nw, nh);
         String maps = Apps.maps(this), mapsName = maps == null ? "your maps app" : Apps.name(this, maps);
         mapHit = button(nav, "Open " + mapsName, 0, 0, nw, nh, this::openMapWidget);
-        mapTitle = text(mapHit, "Map", 28, 22, nw - 130, 62, 50, figures, p.ink, Gravity.START);
-        mapSub = text(mapHit, "Open " + mapsName, 30, 84, nw - 140, 28, 20, medium, p.soft, Gravity.START);
-        mapTurn = text(mapHit, "", 30, 143, nw - 60, 72, 28, bold, p.ink, Gravity.START);
+        mapTitle = text(mapHit, "Map", 30, 26, nw - 134, 70, 58, figures, p.ink, Gravity.START);
+        mapSub = text(mapHit, "Open " + mapsName, 32, 98, nw - 144, 30, 21, medium, p.soft, Gravity.START);
+        mapTurnArrow = put(mapHit, new TurnArrowView(this), 30, 152, 56, 56);
+        mapTurnArrow.setVisibility(View.GONE);
+        mapTurn = text(mapHit, "", 98, 149, nw - 128, 72, 28, bold, p.ink, Gravity.START);
         mapTurn.setSingleLine(false); mapTurn.setMaxLines(2); mapTurn.setEllipsize(TextUtils.TruncateAt.END);
-        mapTurnDistance = text(mapHit, "", 30, 220, nw - 60, 36, 21, medium, p.soft, Gravity.START);
-        FrameLayout prompt = button(nav, "Enable notification access for live ETA", 26, 80, 460, 42, this::allowSongs);
+        mapTurnDistance = text(mapHit, "", 98, 224, nw - 128, 36, 21, medium, p.soft, Gravity.START);
+        mapProgTrack = put(nav, new View(this), 26, nh - 18, nw - 52, 6);
+        mapProgTrack.setBackground(rounded(0x33FFFFFF, 3));
+        mapProgTrack.setVisibility(View.GONE);
+        mapProgFill = put(nav, new View(this), 26, nh - 18, 1, 6);
+        mapProgFill.setBackground(rounded(0xFF389BFF, 3));
+        mapProgFill.setVisibility(View.GONE);
+        FrameLayout prompt = button(nav, "Enable notification access for live ETA", 28, 96, 460, 42, this::allowSongs);
         text(prompt, "Enable notification access for live ETA", 4, 0, 452, 42, 20, bold, p.accent, Gravity.START);
         mapPrompt = prompt;
-        icon(mapHit, R.drawable.ic_widget_navigation, nw - 94, 24, 66, p.accent);
+        icon(mapHit, R.drawable.ic_widget_navigation, nw - 96, 26, 68, p.accent);
         autoText = null;
         if (Auto.on(this)) {
-            FrameLayout autoChip = glassPanel(nav, 26, 126, 260, 56, 28, p.chip);
+            FrameLayout autoChip = glassPanel(nav, 28, nh - 80, 250, 54, 27, p.chip);
             mapAuto = autoChip;
-            FrameLayout ab = button(autoChip, autoName = Auto.name(this), 0, 0, 260, 56, this::tapAuto);
+            FrameLayout ab = button(autoChip, autoName = Auto.name(this), 0, 0, 250, 54, this::tapAuto);
             ab.setOnLongClickListener(v -> { openAuto(); return true; });
-            icon(ab, R.drawable.ic_auto, 12, 10, 36, p.accent);
-            autoText = text(ab, autoName, 56, 8, 192, 40, 17, bold, p.ink, Gravity.START);
+            icon(ab, R.drawable.ic_auto, 11, 9, 36, p.accent);
+            autoText = text(ab, autoName, 56, 7, 182, 40, 17, bold, p.ink, Gravity.START);
         } else mapAuto = null;
-        mapWork = placeChip(nav, "Work", 24, nh - 92, 282, 72, true);
-        mapHome = placeChip(nav, "Home", 323, nh - 92, 282, 72, false);
+        mapWork = null;
+        mapHome = null;
 
-        // 2. Music widget (dynamic album-art gradient, computed once per track).
+        // 2. Music widget — crisp rounded thumbnail left, soft atmospheric cover echo right.
         int mw = 471, mh = 295;
         FrameLayout music = put(page1, new FrameLayout(this), 645, 0, mw, mh);
         musicBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[] {0xFF502B86, 0xFF9D287D, 0xFFC33679, 0xFF49265E});
+                new int[] {0xFF2B1C42, 0xFF5A1F52, 0xFF251A3B, 0xFF141225});
         musicBg.setCornerRadius(px(26));
-        musicBg.setStroke(Math.max(1, Math.round(layoutScale)), 0x50FFFFFF);
+        musicBg.setStroke(Math.max(1, Math.round(layoutScale)), 0x38FFFFFF);
         music.setBackground(musicBg);
         music.setClipToOutline(true);
 
-        FrameLayout now = button(music, "Open the music app", 0, 0, mw, 151,
+        // Soft atmospheric album-art glow echo behind right half (computed once per track).
+        musicBgArt = new ImageView(this);
+        musicBgArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        musicBgArt.setVisibility(View.GONE);
+        put(music, musicBgArt, 0, 0, mw, mh);
+
+        FrameLayout now = button(music, "Open the music app", 0, 0, mw, 148,
                 () -> { if (media.allowed) openPlayer(); else allowSongs(); });
         musicHeader = now;
-        FrameLayout artWrap = put(now, new FrameLayout(this), 26, 22, 112, 112);
-        artWrap.setClipChildren(false);
+        musicArtWrap = put(now, new FrameLayout(this), 26, 24, 110, 110);
+        musicArtWrap.setClipChildren(false);
+        musicArtWrap.setElevation(px(10));
         musicArt = new ImageView(this);
         musicArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         setArtwork(musicArt, null, 18);
-        put(artWrap, musicArt, 0, 0, 112, 112);
-        songEyebrow = text(now, "NOW PLAYING", 160, 24, mw - 182, 24, 14, bold, 0xCCFFFFFF, Gravity.START);
-        songEyebrow.setLetterSpacing(0.08f);
-        song = text(now, "", 160, 52, mw - 182, 40, 28, bold, Color.WHITE, Gravity.START);
-        songState = text(now, "", 160, 95, mw - 182, 32, 19, medium, 0xDFFFFFFF, Gravity.START);
-        FrameLayout track = put(music, new FrameLayout(this), 26, 154, mw - 52, 7);
-        track.setBackground(rounded(0x44FFFFFF, 4));
-        musicFill = put(track, new View(this), 0, 0, 1, 7);
-        musicFill.setBackground(rounded(0xFFFFB5E5, 4));
-        elapsed = text(music, "0:00", 26, 163, 110, 23, 14, medium, 0xDDFFFFFF, Gravity.START);
-        remaining = text(music, "--:--", mw - 136, 163, 110, 23, 14, medium, 0xDDFFFFFF, Gravity.END);
+        put(musicArtWrap, musicArt, 0, 0, 110, 110);
 
-        FrameLayout prevBtn = button(music, "Previous song", 78, 200, 68, 68, () -> key(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
-        prevBtn.setBackground(rounded(0x33FFFFFF, 20));
-        prev = icon(prevBtn, R.drawable.ic_glyph_prev, 17, 17, 34, Color.WHITE);
-        FrameLayout playWrap = put(music, new FrameLayout(this), (mw - 86) / 2, 190, 86, 86);
+        songEyebrow = text(now, "NOW PLAYING", 156, 30, mw - 180, 22, 13, bold, 0xCCFFFFFF, Gravity.START);
+        songEyebrow.setLetterSpacing(0.11f);
+        song = text(now, "", 156, 58, mw - 180, 38, 25, bold, Color.WHITE, Gravity.START);
+        song.setSingleLine(true);
+        song.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+        song.setMarqueeRepeatLimit(-1);
+        song.setHorizontallyScrolling(true);
+        song.setSelected(true);
+        songState = text(now, "", 156, 98, mw - 180, 28, 18, medium, 0xB8E2E6F2, Gravity.START);
+
+        FrameLayout trackWrap = put(music, new FrameLayout(this), 26, 147, mw - 52, 22);
+        trackWrap.setClipChildren(false);
+        FrameLayout track = put(trackWrap, new FrameLayout(this), 0, 8, mw - 52, 6);
+        track.setBackground(rounded(0x30FFFFFF, 3));
+        musicFill = put(track, new View(this), 0, 0, 1, 6);
+        musicFill.setBackground(rounded(0xFFFF86C2, 3));
+        musicKnob = put(trackWrap, new View(this), -9, 1, 20, 20);
+        GradientDrawable knobGlow = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[] { 0xFFFFFFFF, 0xFFFFB8DC });
+        knobGlow.setShape(GradientDrawable.OVAL);
+        knobGlow.setStroke(px(4), 0x55FF86C2);
+        musicKnob.setBackground(knobGlow);
+        musicKnob.setVisibility(View.GONE);
+        elapsed = text(music, "0:00", 26, 170, 110, 22, 14, medium, 0xCCFFFFFF, Gravity.START);
+        remaining = text(music, "--:--", mw - 136, 170, 110, 22, 14, medium, 0xCCFFFFFF, Gravity.END);
+
+        GradientDrawable sideBtnBg = rounded(0x28FFFFFF, 20);
+        sideBtnBg.setStroke(Math.max(1, px(1)), 0x26FFFFFF);
+        FrameLayout prevBtn = button(music, "Previous song", 82, 204, 68, 68, () -> key(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        prevBtn.setBackground(sideBtnBg);
+        prev = icon(prevBtn, R.drawable.ic_glyph_prev, 18, 18, 32, Color.WHITE);
+        FrameLayout playWrap = put(music, new FrameLayout(this), (mw - 86) / 2, 194, 86, 86);
         GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
         circle.setColor(0xFFFFFFFF);
         playWrap.setBackground(circle);
-        playWrap.setElevation(px(3));
+        playWrap.setElevation(px(6));
         FrameLayout playBtn = button(playWrap, "Play or pause", 0, 0, 86, 86, () -> key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
         play = new ImageView(this);
         play.setImageResource(R.drawable.ic_glyph_play);
         play.setImageTintList(ColorStateList.valueOf(0xFF14161F));
         play.setScaleType(ImageView.ScaleType.FIT_CENTER);
         put(playBtn, play, 25, 23, 36, 40);
-        FrameLayout nextBtn = button(music, "Next song", mw - 146, 200, 68, 68, () -> key(KeyEvent.KEYCODE_MEDIA_NEXT));
-        nextBtn.setBackground(rounded(0x33FFFFFF, 20));
-        next = icon(nextBtn, R.drawable.ic_glyph_next, 17, 17, 34, Color.WHITE);
+        GradientDrawable sideBtnBg2 = rounded(0x28FFFFFF, 20);
+        sideBtnBg2.setStroke(Math.max(1, px(1)), 0x26FFFFFF);
+        FrameLayout nextBtn = button(music, "Next song", mw - 150, 204, 68, 68, () -> key(KeyEvent.KEYCODE_MEDIA_NEXT));
+        nextBtn.setBackground(sideBtnBg2);
+        next = icon(nextBtn, R.drawable.ic_glyph_next, 18, 18, 32, Color.WHITE);
 
         // Car and clock follow the reference bounds.
         int cw = 784, ch = 246;
@@ -586,17 +633,12 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         FrameLayout carTap = button(car, "Car settings", 0, 0, 355, ch, this::openCar);
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
             carTap.setOnLongClickListener(v -> { toggleDemoBar(); return true; });
-        range = text(car, "", 363, 16, 404, 77, 68, figures, Color.WHITE, Gravity.CENTER);
-        rangeText = text(car, "", 363, 97, 404, 32, 22, medium, 0xCCDFE4F5, Gravity.CENTER);
+        range = text(car, "", 363, 56, 404, 86, 78, figures, Color.WHITE, Gravity.CENTER);
+        rangeText = text(car, "", 363, 148, 404, 34, 23, medium, 0xCCDFE4F5, Gravity.CENTER);
         range.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         rangeText.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        for (int i = 0; i < 3; i++) {
-            int x = 363 + i * 138;
-            FrameLayout chip = glassPanel(car, x, 150, 128, 74, 17, 0x40FFFFFF);
-            stat[i] = text(chip, "", 4, 10, 120, 37, 32, figures, Color.WHITE, Gravity.CENTER);
-            statText[i] = text(chip, "", 4, 46, 120, 20, 13, medium, 0xDDFFFFFF, Gravity.CENTER);
-        }
-        button(car, "Trip details", 363, 150, 404, 74, () -> { if (fuelLog) openFuel("dashboard"); else openClock(); });
+        for (int i = 0; i < 3; i++) { stat[i] = null; statText[i] = null; }
+        button(car, "Open clock", 363, 0, 404, ch, () -> { if (fuelLog) openFuel("dashboard"); else openClock(); });
 
         int mutw = 315, muth = 246;
         muteTile = glassPanel(page1, 801, 309, mutw, muth, 24, p.glass);
@@ -1019,6 +1061,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
 
     private void stats(String... s) {
         for (int i = 0; i < 3; i++) {
+            if (stat[i] == null || statText[i] == null) continue;
             if (!TextUtils.equals(stat[i].getText(), s[i * 2])) {
                 stat[i].setText(s[i * 2]);
                 stat[i].setTextSize(TypedValue.COMPLEX_UNIT_PX, px(s[i * 2].length() > 8 ? 26 : 32)); // Large amounts of money.
@@ -1078,34 +1121,40 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         if (!media.allowed) {
             set(songEyebrow, "NOW PLAYING");
             set(song, "Song details off");
+            song.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(24));
             set(songState, "Tap to allow access");
             setArtwork(musicArt, null, 18);
+            applyMusicSplitArt(null, "");
         } else if (m == null) {
             set(songEyebrow, "NOW PLAYING");
             set(song, "Nothing playing");
+            song.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(25));
             set(songState, media.lastApp().isEmpty() ? "Music" : Apps.name(this, media.lastApp()));
             setArtwork(musicArt, null, 18);
+            applyMusicSplitArt(null, "");
         } else {
             String title = Media.title(m), artist = Media.artist(m), app = Apps.name(this, m.getPackageName());
+            String shownTitle = title == null ? app : title;
             key = m.getPackageName() + ":" + (title == null ? "" : title);
             set(songEyebrow, muted ? "MUTED" : on ? "NOW PLAYING" : "PAUSED");
-            set(song, title == null ? app : title);
+            set(song, shownTitle);
+            song.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(shownTitle.length() > 30 ? 20 : shownTitle.length() > 22 ? 22 : 25));
+            song.setSelected(true);
             set(songState, artist == null || artist.isEmpty() ? app : artist);
             Bitmap art = Media.art(m);
-            setArtwork(musicArt, art, 18);
+            Bitmap cleanArt = art != null && !art.isRecycled() ? trimLetterbox(art) : null;
+            setArtwork(musicArt, cleanArt, 18);
             if (!key.equals(lastArtKey)) {
                 lastArtKey = key;
-                lastArtColor = art != null ? sampleColor(art, p.light ? 0xFF3A7BD5 : 0xFF5A2E82) : (p.light ? 0xFF3A7BD5 : 0xFF5A2E82);
+                lastArtColor = cleanArt != null ? sampleColor(cleanArt, 0xFF3E2252) : 0xFF3E2252;
             }
+            applyMusicSplitArt(cleanArt, cleanArt != null ? key : "");
         }
         if (key.isEmpty()) {
-            musicBg.setColors(new int[] {0xFF502B86, 0xFF9D287D, 0xFFC33679, 0xFF49265E});
+            musicBg.setColors(new int[] {0xFF2B1C42, 0xFF5A1F52, 0xFF251A3B, 0xFF141225});
         } else {
-            musicBg.setColors(new int[] {
-                blend(lastArtColor, 0xFF26143F, .45f),
-                blend(lastArtColor, 0xFFBA347E, .35f),
-                blend(lastArtColor, 0xFF242044, .40f),
-                blend(lastArtColor, 0xFF1B1832, .72f)});
+            int dark = blend(lastArtColor, 0xFF0E0C16, .80f);
+            musicBg.setColors(new int[] { dark, blend(lastArtColor, 0xFF1C1426, .68f), 0xFF110E1A, 0xFF0C0B13 });
         }
         updateProgress();
         musicHeader.setContentDescription(media.allowed ? "Music. " + song.getText() + ". " + songState.getText() + ". Open player"
@@ -1127,23 +1176,42 @@ public class HomeActivity extends Activity implements SarthiService.Host {
     }
 
     private void showNavigation() {
-        if (mapTitle == null || mapPrompt == null || mapWork == null || mapHome == null) return;
+        if (mapTitle == null || mapPrompt == null) return;
         NavigationParser.State route = media != null && media.allowed ? NavigationFeed.state() : null;
         boolean live = route != null, access = media != null && media.allowed;
         if (mapArt != null) mapArt.setNavigating(live);
         mapPrompt.setVisibility(access ? View.GONE : View.VISIBLE);
         mapSub.setVisibility(access ? View.VISIBLE : View.GONE);
-        mapWork.setVisibility(live ? View.GONE : View.VISIBLE);
-        mapHome.setVisibility(live ? View.GONE : View.VISIBLE);
+        if (mapWork != null) mapWork.setVisibility(live ? View.GONE : View.VISIBLE);
+        if (mapHome != null) mapHome.setVisibility(live ? View.GONE : View.VISIBLE);
         if (mapAuto != null) mapAuto.setVisibility(live ? View.GONE : View.VISIBLE);
         mapTurn.setVisibility(live && !route.instruction.isEmpty() ? View.VISIBLE : View.GONE);
+        if (mapTurnArrow != null) {
+            mapTurnArrow.setVisibility(live && !route.instruction.isEmpty() ? View.VISIBLE : View.GONE);
+            if (live) mapTurnArrow.setInstruction(route.instruction);
+        }
+        float prog = live ? NavigationFeed.progress() : -1f;
+        if (mapProgTrack != null && mapProgFill != null) {
+            boolean showProg = live && prog >= 0f;
+            mapProgTrack.setVisibility(showProg ? View.VISIBLE : View.GONE);
+            mapProgFill.setVisibility(showProg ? View.VISIBLE : View.GONE);
+            if (showProg) {
+                int maxW = Math.max(1, mapProgTrack.getLayoutParams().width);
+                int fw = Math.max(px(6), Math.round(maxW * prog));
+                if (mapProgFill.getLayoutParams().width != fw) {
+                    mapProgFill.getLayoutParams().width = fw;
+                    mapProgFill.requestLayout();
+                }
+            }
+        }
         String turnDistance = live && !route.turnDistance.isEmpty() && !route.instruction.contains(route.turnDistance)
                 ? "In " + route.turnDistance : "";
         mapTurnDistance.setVisibility(!turnDistance.isEmpty() ? View.VISIBLE : View.GONE);
         if (!live) {
             set(mapTitle, "Map");
             String maps = Apps.maps(this);
-            set(mapSub, "Open " + (maps == null ? "your maps app" : Apps.name(this, maps)));
+            set(mapSub, !lastStreet.isEmpty() ? lastStreet
+                    : "Open " + (maps == null ? "your maps app" : Apps.name(this, maps)));
             mapHit.setContentDescription("Open maps");
         } else {
             set(mapTitle, route.eta.isEmpty() ? "Navigating" : "ETA " + route.eta);
@@ -1188,6 +1256,17 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         if (musicFill.getLayoutParams().width != width) {
             musicFill.getLayoutParams().width = width;
             musicFill.requestLayout();
+        }
+        if (musicKnob != null) {
+            musicKnob.setVisibility(duration > 0 ? View.VISIBLE : View.GONE);
+            if (duration > 0) {
+                FrameLayout.LayoutParams klp = (FrameLayout.LayoutParams) musicKnob.getLayoutParams();
+                int targetLeft = Math.max(-px(10), width - px(10));
+                if (klp.leftMargin != targetLeft) {
+                    klp.leftMargin = targetLeft;
+                    musicKnob.setLayoutParams(klp);
+                }
+            }
         }
     }
 
@@ -1923,7 +2002,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
             selectSetting("Idle clock", options, selected, i ->
                 Store.prefs(this).edit().putInt("idle_min", IDLE_OPTS[i]).apply());
         });
-        setting(list, "App updates", "Sarthi Launcher and Music Hub", "Open", this::openUpdates);
+        setting(list, "App updates", "Sarthi Launcher and Music", "Open", this::openUpdates);
         setting(list, "About and privacy", "What leaves this display, and credits", "Open", this::openAbout);
         list.setMinimumHeight(px(settingY));
         put(s, scroll, 0, 98, grid.at[Logic.SHEET][2], grid.at[Logic.SHEET][3] - 98);
@@ -1938,7 +2017,7 @@ public class HomeActivity extends Activity implements SarthiService.Host {
         settingY = 0;
         launcherUpdateValue = setting(list, "Sarthi Launcher", "Check the hosted version and download it", Install.updateValue(this, getPackageName()),
                 () -> beginUpdate(getPackageName()));
-        musicUpdateValue = setting(list, "Music Hub", "Separate companion app · install or update here", Install.updateValue(this, Install.MUSIC_HUB),
+        musicUpdateValue = setting(list, "Music", "Separate app · install or update here", Install.updateValue(this, Install.MUSIC_HUB),
                 () -> beginUpdate(Install.MUSIC_HUB));
         installPermissionValue = setting(list, "Install access", "Allow Sarthi to open Android's installer", installAllowed() ? "Allowed" : "Allow", this::openInstallAccess);
         list.setMinimumHeight(px(settingY));
@@ -2326,5 +2405,178 @@ public class HomeActivity extends Activity implements SarthiService.Host {
             gauge.setDemoSpeed(-1f);
             // Keep the selected debug scene until Auto is chosen.
         }
+    }
+
+    // ---- Soft atmospheric album-art background echo (thumbnail always stays crisp on left) ----
+    private void applyMusicSplitArt(Bitmap art, String splitKey) {
+        if (musicBgArt == null || musicArtWrap == null) return;
+        boolean hasArt = art != null && !art.isRecycled();
+        if (!hasArt) {
+            if (!lastSplitKey.isEmpty()) {
+                lastSplitKey = "";
+                musicBgArt.setImageDrawable(null);
+                musicBgArt.setVisibility(View.GONE);
+            }
+            return;
+        }
+        if (splitKey.equals(lastSplitKey)) return;
+        lastSplitKey = splitKey;
+        int darkBase = blend(lastArtColor, 0xFF0E0C16, 0.80f);
+        Bitmap split = buildSplitCover(art, darkBase, 471, 295);
+        musicBgArt.setImageBitmap(split);
+        musicBgArt.setVisibility(View.VISIBLE);
+        musicBgArt.setAlpha(0f);
+        musicBgArt.animate().alpha(1f).setDuration(260).start();
+    }
+
+    private static Bitmap buildSplitCover(Bitmap raw, int baseColor, int w, int h) {
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas cv = new android.graphics.Canvas(out);
+        android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
+
+        // 1. Deep obsidian dominant color base matching album mood.
+        cv.drawColor(baseColor);
+
+        // 2. Softly blurred low-res cover echo positioned on the right half (fast on 1 GB RAM).
+        Bitmap tiny = Bitmap.createScaledBitmap(raw, 48, 30, true);
+        int drawSize = Math.round(w * 0.72f);
+        int left = w - drawSize;
+        android.graphics.RectF dst = new android.graphics.RectF(left, 0, w, h);
+        pt.setAlpha(95); // subtle ~37% ambient glow behind right side, never distracting!
+        cv.drawBitmap(tiny, null, dst, pt);
+        pt.setAlpha(255);
+        tiny.recycle();
+
+        // 3. Seamless horizontal fade from opaque dark base on left into ambient cover echo on right.
+        int rgb = baseColor & 0x00FFFFFF;
+        pt.setShader(new android.graphics.LinearGradient(
+                0, 0, w * 0.68f, 0,
+                new int[] { baseColor, baseColor, (rgb | 0x99000000), rgb },
+                new float[] { 0f, 0.28f, 0.62f, 1f },
+                android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRect(0, 0, w, h, pt);
+        pt.setShader(null);
+        return out;
+    }
+
+    private static Bitmap trimLetterbox(Bitmap bm) {
+        int bw = bm.getWidth(), bh = bm.getHeight();
+        if (bw < 32 || bh < 32) return bm;
+        int top = 0, bot = bh - 1;
+        int[] row = new int[bw];
+        while (top < bh / 3) {
+            bm.getPixels(row, 0, bw, 0, top, bw, 1);
+            if (!isDarkRow(row)) break;
+            top++;
+        }
+        while (bot > bh * 2 / 3) {
+            bm.getPixels(row, 0, bw, 0, bot, bw, 1);
+            if (!isDarkRow(row)) break;
+            bot--;
+        }
+        if (top < 6 && bot > bh - 7) return bm;
+        int ch = Math.max(16, bot - top + 1);
+        return Bitmap.createBitmap(bm, 0, top, bw, ch);
+    }
+
+    private static boolean isDarkRow(int[] row) {
+        int step = Math.max(1, row.length / 24);
+        int bright = 0, total = 0;
+        for (int i = 0; i < row.length; i += step) {
+            int c = row[i];
+            int lum = (android.graphics.Color.red(c) + android.graphics.Color.green(c) + android.graphics.Color.blue(c)) / 3;
+            if (lum > 18) bright++;
+            total++;
+        }
+        return bright * 5 < total;
+    }
+
+    // ---- Live incoming call banner (via CallFeed / Notification.CATEGORY_CALL) ----
+    private void showCallBanner() {
+        CallFeed.Call call = CallFeed.current();
+        if (callBanner != null && callBanner.getParent() instanceof ViewGroup) {
+            ((ViewGroup) callBanner.getParent()).removeView(callBanner);
+        }
+        callBanner = null;
+        if (call == null || root == null) return;
+        if (clockOverlay != null) closeClock(false);
+
+        int bw = 620, bh = 84;
+        int bx = 136 + (1116 - bw) / 2;
+        callBanner = glassPanel(root, bx, 18, bw, bh, 24, 0xF012162A);
+        callBanner.setElevation(px(16));
+        callBanner.setOnClickListener(v -> CallFeed.fire(call.open));
+
+        ImageView ic = icon(callBanner, R.drawable.ic_phone, 18, 18, 48, 0xFF34C759);
+        ic.setContentDescription("Call");
+        text(callBanner, call.caller, 80, 14, bw - 310, 32, 23, bold, Color.WHITE, Gravity.START);
+        text(callBanner, call.status.isEmpty() ? "Incoming call" : call.status, 80, 46, bw - 310, 24, 15, medium, 0xCCDFE4F5, Gravity.START);
+
+        int right = bw - 16;
+        if (call.answer != null) {
+            right -= 104;
+            TextView ans = demoChip("Answer", 104, 0xFF22C55E, () -> CallFeed.fire(call.answer));
+            put(callBanner, ans, right, 20, 104, 44);
+            right -= 10;
+        }
+        if (call.decline != null) {
+            right -= 104;
+            TextView dec = demoChip("Decline", 104, 0xFFEF4444, () -> CallFeed.fire(call.decline));
+            put(callBanner, dec, right, 20, 104, 44);
+        }
+
+        callBanner.setTranslationY(-px(96));
+        callBanner.setAlpha(0f);
+        callBanner.animate().translationY(0f).alpha(1f).setDuration(240).start();
+    }
+
+    // ---- Throttled live street name for idle Map widget (min 25s & 40m moved) ----
+    private void maybeFetchStreet() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastStreetAt < 25_000L && lastStreetAt > 0) return;
+        android.location.Location loc = null;
+        try {
+            android.location.LocationManager lm = getSystemService(android.location.LocationManager.class);
+            loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
+            if (loc == null) loc = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
+        } catch (RuntimeException ignored) {}
+        if (loc == null) return;
+        double lat = loc.getLatitude(), lon = loc.getLongitude();
+        if (!Double.isNaN(lastStreetLat) && !Double.isNaN(lastStreetLon)) {
+            float[] d = new float[1];
+            android.location.Location.distanceBetween(lastStreetLat, lastStreetLon, lat, lon, d);
+            if (d[0] < 40f && !lastStreet.isEmpty()) return;
+        }
+        streetFetching = true;
+        lastStreetAt = now;
+        lastStreetLat = lat;
+        lastStreetLon = lon;
+        background.execute(() -> {
+            String result = "";
+            try {
+                if (android.location.Geocoder.isPresent()) {
+                    android.location.Geocoder g = new android.location.Geocoder(getApplicationContext(), Locale.getDefault());
+                    List<android.location.Address> list = g.getFromLocation(lat, lon, 1);
+                    if (list != null && !list.isEmpty()) {
+                        android.location.Address a = list.get(0);
+                        String road = a.getThoroughfare();
+                        String area = a.getSubLocality() != null ? a.getSubLocality() : a.getLocality();
+                        if (road != null && !road.isEmpty()) {
+                            result = area != null && !area.isEmpty() ? road + ", " + area : road;
+                        } else if (area != null && !area.isEmpty()) {
+                            result = area;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+            final String found = result;
+            main.post(() -> {
+                streetFetching = false;
+                if (!found.isEmpty() && !found.equals(lastStreet)) {
+                    lastStreet = found;
+                    if (NavigationFeed.state() == null && mapSub != null) set(mapSub, lastStreet);
+                }
+            });
+        });
     }
 }

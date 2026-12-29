@@ -9,7 +9,7 @@
 | Parking | Checked start, pause, resume and reset. A drive clears the timer. |
 | Appearance | Checked light and dark switching. Status-bar icon contrast follows the theme. |
 | Weather | Checked the no-permission state and permission request entry. No forecast is shown without data. |
-| Music | Opened Music Hub, searched the local library and opened the player. External services require their own installed apps. |
+| Music | Opened Music, searched the local library and opened the player. External services require their own installed apps. |
 | Sarthi | Reviewed command and wake-detector tests and the existing permission and animation flows. Real speech and wake accuracy need a car display. |
 
 ## Automated checks

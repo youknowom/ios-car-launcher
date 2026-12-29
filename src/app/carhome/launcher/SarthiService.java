@@ -226,7 +226,7 @@ public final class SarthiService extends Service {
                     boolean ok = h != null && h.sarthiAction(cmd);
                     if (!ok) { awaitingMusic = false; failure("That action is unavailable"); return; }
                     if (awaitingMusic) {
-                        state("speaking", "Opening Music Hub…");
+                        state("speaking", "Opening Music…");
                         int request = musicRequest;
                         main.postDelayed(() -> {
                             if (awaitingMusic && request == musicRequest) musicConfirmed(false);

@@ -23,7 +23,7 @@ import java.net.URL;
 
 /**
  * Downloads an app and hands it to Android, which asks the driver before it installs.
- * The launcher and Music Hub use the hosted, checksum-verified update index. Open Headunit uses its pinned release.
+ * The launcher and Music app use the hosted, checksum-verified update index. Open Headunit uses its pinned release.
  */
 final class Install {
     private static final String UPDATE_INDEX = "https://raw.githubusercontent.com/youknowom/car-launcher/main/public/updates/latest.json";
@@ -263,7 +263,7 @@ final class Install {
                 states.put(pkg, "Confirm on display");
             } else if (status == PackageInstaller.STATUS_SUCCESS) {
                 states.put(pkg, "Installed");
-                if (!self && MUSIC_HUB.equals(pkg)) message = "Music Hub installed";
+                if (!self && MUSIC_HUB.equals(pkg)) message = "Music installed";
             } else if (status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_FAILURE_ABORTED) {
                 states.put(pkg, "Install failed");
                 message = status == PackageInstaller.STATUS_FAILURE_STORAGE ? "Not enough free space. Remove an app or some files and try again" : "Android couldn't install it. Check install permission and whether this APK matches the app's signing key.";
